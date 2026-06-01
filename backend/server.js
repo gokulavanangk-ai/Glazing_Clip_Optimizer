@@ -382,10 +382,8 @@ app.get("/admin/stats", authMiddleware, adminMiddleware, async (req, res) => {
   }
 });
 
-if (process.env.NODE_ENV !== "production") {
-  app.listen(PORT, () => {
-    console.log("Server running at http://localhost:" + PORT);
-  });
-}
+app.listen(PORT, () => {
+  console.log("Server running on port: " + PORT);
+});
 
 module.exports = app;

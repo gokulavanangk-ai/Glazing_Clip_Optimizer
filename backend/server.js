@@ -4,13 +4,18 @@ const { MongoClient, ObjectId } = require("mongodb");
 const cors = require("cors");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
+const rateLimit = require("express-rate-limit");
 
 const app = express();
-app.use(cors());
+app.use(cors({ origin: process.env.CLIENT_URL || "http://localhost:3000" }));
 app.use(express.json());
 
 const PORT = process.env.PORT || 5000;
-const JWT_SECRET = process.env.JWT_SECRET || "glazing_clip_secret_key_2024";
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) {
+  console.error("FATAL ERROR: JWT_SECRET is not defined in environment variables.");
+  process.exit(1);
+}
 
 const MONGO_URL = process.env.MONGO_URL;
 
@@ -18,9 +23,14 @@ let db;
 
 // Connect MongoDB
 MongoClient.connect(MONGO_URL)
-  .then((client) => {
+  .then(async (client) => {
     db = client.db("glassing_optimizer");
-    console.log("MongoDB Connected ✅");
+    
+    // Create necessary indexes (Critical Fix)
+    await db.collection("users").createIndex({ email: 1 }, { unique: true });
+    await db.collection("projects").createIndex({ userId: 1 });
+    
+    console.log("MongoDB Connected and Indexes Verified ✅");
   })
   .catch((err) => console.error("Mongo Error:", err));
 
@@ -53,8 +63,14 @@ function adminMiddleware(req, res, next) {
 // Auth Routes
 // ==========================
 
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 20, // Limit each IP to 20 requests per windowMs
+  message: { error: "Too many requests, please try again later." }
+});
+
 // Register
-app.post("/auth/register", async (req, res) => {
+app.post("/auth/register", authLimiter, async (req, res) => {
   try {
     const { name, email, password } = req.body;
     if (!name || !email || !password)
@@ -92,7 +108,7 @@ app.post("/auth/register", async (req, res) => {
 });
 
 // Login
-app.post("/auth/login", async (req, res) => {
+app.post("/auth/login", authLimiter, async (req, res) => {
   try {
     const { email, password } = req.body;
     if (!email || !password)
@@ -191,6 +207,11 @@ app.post("/optimize", authMiddleware, async (req, res) => {
     if (!siteName || !stockLength || !inputData?.length)
       return res.status(400).json({ error: "Invalid input" });
 
+    // Prevent Event Loop Blocking DoS (High Fix)
+    if (inputData.length > 500) {
+      return res.status(400).json({ error: "Input exceeds maximum limit of 500 rows" });
+    }
+
     const stockInches = stockLength * 12;
     let pieces = [];
 
@@ -273,14 +294,47 @@ app.get("/projects", authMiddleware, async (req, res) => {
 });
 
 // ==========================
+// GET PROJECT STATS (User)
+// ==========================
+app.get("/projects/stats", authMiddleware, async (req, res) => {
+  try {
+    const stats = await db.collection("projects").aggregate([
+      { $match: { userId: req.user.userId } },
+      { $group: {
+          _id: null,
+          count: { $sum: 1 },
+          totalWaste: { $sum: { $toDouble: "$totalWaste" } }
+        }
+      }
+    ]).toArray();
+
+    if (stats.length === 0) {
+      return res.json({ count: 0, totalWaste: "0.00" });
+    }
+
+    res.json({
+      count: stats[0].count,
+      totalWaste: stats[0].totalWaste.toFixed(2)
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Stats error" });
+  }
+});
+
+// ==========================
 // SEARCH PROJECTS by siteName
 // ==========================
 app.get("/projects/search", authMiddleware, async (req, res) => {
   try {
     const { q } = req.query;
+    // Escape regex to prevent injection (High Fix)
+    const escapeRegex = (text) => text.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
+    const safeQuery = escapeRegex(q || "");
+    
     const query = {
       userId: req.user.userId,
-      siteName: { $regex: q || "", $options: "i" },
+      siteName: { $regex: safeQuery, $options: "i" },
     };
     const projects = await db
       .collection("projects")
@@ -368,16 +422,24 @@ app.patch("/admin/users/:id/role", authMiddleware, adminMiddleware, async (req, 
 // Admin stats
 app.get("/admin/stats", authMiddleware, adminMiddleware, async (req, res) => {
   try {
-    const [userCount, projectCount, projects] = await Promise.all([
+    const [userCount, projectStats] = await Promise.all([
       db.collection("users").countDocuments(),
-      db.collection("projects").countDocuments(),
-      db.collection("projects").find().toArray(),
+      db.collection("projects").aggregate([
+        { $group: {
+            _id: null,
+            count: { $sum: 1 },
+            totalWaste: { $sum: { $toDouble: "$totalWaste" } }
+          }
+        }
+      ]).toArray(),
     ]);
-    const totalWaste = projects
-      .reduce((sum, p) => sum + Number(p.totalWaste || 0), 0)
-      .toFixed(2);
+    
+    const projectCount = projectStats.length > 0 ? projectStats[0].count : 0;
+    const totalWaste = projectStats.length > 0 ? projectStats[0].totalWaste.toFixed(2) : "0.00";
+    
     res.json({ userCount, projectCount, totalWaste });
   } catch (err) {
+    console.error(err);
     res.status(500).json({ error: "Stats error" });
   }
 });

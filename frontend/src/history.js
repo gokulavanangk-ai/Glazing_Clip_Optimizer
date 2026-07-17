@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { Link } from "react-router-dom";
 import axios from "axios";
 import { useAuth } from "./context/AuthContext";
@@ -13,6 +13,8 @@ function History() {
   const [search, setSearch]     = useState("");
   const [searching, setSearching] = useState(false);
 
+  const isMounted = useRef(false);
+
   const fetchProjects = useCallback(async () => {
     try {
       const res = await axios.get(`${API}/projects`, { headers: authHeader });
@@ -21,12 +23,18 @@ function History() {
     finally { setLoading(false); }
   }, [authHeader]);
 
-  useEffect(() => { fetchProjects(); }, [fetchProjects]);
+  useEffect(() => { 
+    fetchProjects();
+    isMounted.current = true;
+  }, [fetchProjects]);
 
   /* Debounced search */
   useEffect(() => {
     const timer = setTimeout(async () => {
-      if (!search.trim()) { fetchProjects(); return; }
+      if (!search.trim()) { 
+        if (isMounted.current) fetchProjects(); 
+        return; 
+      }
       setSearching(true);
       try {
         const res = await axios.get(`${API}/projects/search?q=${encodeURIComponent(search)}`, { headers: authHeader });

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Link } from "react-router-dom";
 import axios from "axios";
 import { useAuth } from "./context/AuthContext";
@@ -7,14 +7,18 @@ import { API } from "./config";
 
 function Optimizer() {
   const { authHeader } = useAuth();
+  const generateId = () => Date.now().toString(36) + Math.random().toString(36).substring(2);
+  
   const [siteName, setSiteName] = useState("");
-  const [rows, setRows]         = useState([{ length: "", quantity: "" }]);
+  const [rows, setRows]         = useState([{ id: generateId(), length: "", quantity: "" }]);
   const [projects, setProjects] = useState([]);
   const [result, setResult]     = useState(null);
   const [error, setError]       = useState("");
   const [loading, setLoading]   = useState(false);
   const [search, setSearch]     = useState("");
   const [searching, setSearching] = useState(false);
+
+  const isMounted = useRef(false);
 
   /* ── Data Fetchers ── */
   const fetchProjects = useCallback(async () => {
@@ -24,12 +28,18 @@ function Optimizer() {
     } catch { /* ignore */ }
   }, [authHeader]);
 
-  useEffect(() => { fetchProjects(); }, [fetchProjects]);
+  useEffect(() => { 
+    fetchProjects(); 
+    isMounted.current = true;
+  }, [fetchProjects]);
 
   /* Debounced search */
   useEffect(() => {
     const timer = setTimeout(async () => {
-      if (!search.trim()) { fetchProjects(); return; }
+      if (!search.trim()) { 
+        if (isMounted.current) fetchProjects(); 
+        return; 
+      }
       setSearching(true);
       try {
         const res = await axios.get(`${API}/projects/search?q=${encodeURIComponent(search)}`, { headers: authHeader });
@@ -40,7 +50,7 @@ function Optimizer() {
   }, [search, authHeader, fetchProjects]);
 
   /* ── Handlers ── */
-  const addRow    = () => setRows([...rows, { length: "", quantity: "" }]);
+  const addRow    = () => setRows([...rows, { id: generateId(), length: "", quantity: "" }]);
   const removeRow = (i) => { if (rows.length > 1) setRows(rows.filter((_, idx) => idx !== i)); };
   const handleChange = (index, field, value) => {
     const updated = [...rows];
@@ -98,7 +108,7 @@ function Optimizer() {
                   </thead>
                   <tbody>
                     {rows.map((row, index) => (
-                      <tr key={index}>
+                      <tr key={row.id}>
                         <td><span style={{ fontSize: 12, fontWeight: 600, color: "var(--text-muted)", display: "inline-block", width: 20, textAlign: "center" }}>{index + 1}</span></td>
                         <td>
                           <input type="number" className="gco-input" placeholder="0.00" min="0" step="0.01"

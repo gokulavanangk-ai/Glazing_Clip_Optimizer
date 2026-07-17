@@ -11,13 +11,9 @@ export default function Profile() {
 
   useEffect(() => {
     axios
-      .get(`${API}/projects`, { headers: authHeader })
+      .get(`${API}/projects/stats`, { headers: authHeader })
       .then((res) => {
-        const projects = res.data;
-        const totalWaste = projects
-          .reduce((sum, p) => sum + Number(p.totalWaste || 0), 0)
-          .toFixed(2);
-        setStats({ count: projects.length, totalWaste });
+        setStats({ count: res.data.count, totalWaste: res.data.totalWaste });
       })
       .catch(() => {})
       .finally(() => setLoading(false));

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import axios from "axios";
 import { useAuth } from "../context/AuthContext";
+import PasswordInput from "../comp/PasswordInput";
 
 import { API } from "../config";
 
@@ -73,10 +74,8 @@ export default function Login() {
 
           <div className="auth-field">
             <label className="field-label" htmlFor="login-password">Password</label>
-            <input
+            <PasswordInput
               id="login-password"
-              type="password"
-              className="gco-input"
               placeholder="••••••••"
               value={password}
               onChange={(e) => setPassword(e.target.value)}

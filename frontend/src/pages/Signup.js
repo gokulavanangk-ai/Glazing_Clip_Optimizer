@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import axios from "axios";
+import PasswordInput from "../comp/PasswordInput";
 
 import { API } from "../config";
 
@@ -87,10 +88,8 @@ export default function Signup() {
 
           <div className="auth-field">
             <label className="field-label" htmlFor="su-password">Password</label>
-            <input
+            <PasswordInput
               id="su-password"
-              type="password"
-              className="gco-input"
               placeholder="Min 6 characters"
               value={form.password}
               onChange={(e) => handleChange("password", e.target.value)}
@@ -100,10 +99,8 @@ export default function Signup() {
 
           <div className="auth-field">
             <label className="field-label" htmlFor="su-confirm">Confirm Password</label>
-            <input
+            <PasswordInput
               id="su-confirm"
-              type="password"
-              className="gco-input"
               placeholder="Repeat password"
               value={form.confirm}
               onChange={(e) => handleChange("confirm", e.target.value)}

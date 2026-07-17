@@ -7,7 +7,13 @@ const jwt = require("jsonwebtoken");
 const rateLimit = require("express-rate-limit");
 
 const app = express();
-app.use(cors({ origin: process.env.CLIENT_URL || "http://localhost:3000" }));
+app.use(cors({ 
+  origin: [
+    "http://localhost:3000",
+    "https://glazing-clip-optimizer.vercel.app",
+    process.env.CLIENT_URL
+  ].filter(Boolean)
+}));
 app.use(express.json());
 
 const PORT = process.env.PORT || 5000;

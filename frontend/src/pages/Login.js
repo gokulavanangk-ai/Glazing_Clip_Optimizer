@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useLocation } from "react-router-dom";
 import axios from "axios";
 import { useAuth } from "../context/AuthContext";
 
@@ -7,8 +7,12 @@ import { API } from "../config";
 
 export default function Login() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { login } = useAuth();
-  const [email, setEmail]       = useState("");
+
+  const registeredEmail = location.state?.registeredEmail || "";
+
+  const [email, setEmail]       = useState(registeredEmail);
   const [password, setPassword] = useState("");
   const [error, setError]       = useState("");
   const [loading, setLoading]   = useState(false);
@@ -40,6 +44,12 @@ export default function Login() {
         <h1 className="auth-title">Welcome back</h1>
         <p className="auth-sub">Sign in to your account to continue</p>
 
+        {registeredEmail && !error && (
+          <div className="alert alert-success" role="status">
+            <span>✅</span> Account created! Sign in with your password.
+          </div>
+        )}
+
         {error && (
           <div className="alert alert-danger" role="alert">
             <span>⚠</span> {error}
@@ -57,7 +67,7 @@ export default function Login() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
-              autoFocus
+              autoFocus={!registeredEmail}
             />
           </div>
 
@@ -71,6 +81,7 @@ export default function Login() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
+              autoFocus={!!registeredEmail}
             />
           </div>
 
@@ -99,3 +110,4 @@ export default function Login() {
     </div>
   );
 }
+

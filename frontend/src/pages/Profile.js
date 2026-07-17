@@ -47,7 +47,7 @@ export default function Profile() {
       <div className="two-col" style={{ alignItems: "start" }}>
 
         {/* ── Avatar Card ── */}
-        <section className="card" aria-label="User info">
+        <section className="card profile-avatar-card" aria-label="User info">
           <div className="card-body" style={{ textAlign: "center", padding: "var(--space-8) var(--space-6)" }}>
             <div className="profile-avatar">{initials}</div>
 
@@ -113,7 +113,7 @@ export default function Profile() {
               {loading ? (
                 <div className="skeleton" style={{ height: 60 }} />
               ) : (
-                <div className="stat-grid" style={{ gridTemplateColumns: "1fr 1fr" }}>
+                <div className="stat-grid stat-grid-2">
                   <div className="stat-card">
                     <div className="stat-value stat-primary">{stats.count}</div>
                     <div className="stat-label">Projects Saved</div>

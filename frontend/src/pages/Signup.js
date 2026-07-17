@@ -1,13 +1,11 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import axios from "axios";
-import { useAuth } from "../context/AuthContext";
 
 import { API } from "../config";
 
 export default function Signup() {
   const navigate = useNavigate();
-  const { login } = useAuth();
   const [form, setForm] = useState({ name: "", email: "", password: "", confirm: "" });
   const [error, setError]   = useState("");
   const [loading, setLoading] = useState(false);
@@ -28,13 +26,12 @@ export default function Signup() {
     }
     setLoading(true);
     try {
-      const res = await axios.post(`${API}/auth/register`, {
+      await axios.post(`${API}/auth/register`, {
         name: form.name,
         email: form.email,
         password: form.password,
       });
-      login(res.data.token, res.data.user);
-      navigate("/");
+      navigate("/login", { state: { registeredEmail: form.email } });
     } catch (err) {
       setError(err.response?.data?.error || "Registration failed.");
     } finally {

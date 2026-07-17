@@ -16,6 +16,7 @@ export default function Signup() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (loading) return;
     setError("");
     if (form.password !== form.confirm) {
       setError("Passwords do not match.");

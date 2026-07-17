@@ -82,29 +82,37 @@ app.post("/auth/register", authLimiter, async (req, res) => {
     if (!name || !email || !password)
       return res.status(400).json({ error: "All fields required" });
 
-    const existing = await db.collection("users").findOne({ email });
-    if (existing)
-      return res.status(409).json({ error: "Email already registered" });
+    // Execute bcrypt hash and check if users collection is empty in parallel
+    const [hashedPassword, firstUserCheck] = await Promise.all([
+      bcrypt.hash(password, 10),
+      db.collection("users").findOne({}, { projection: { _id: 1 } })
+    ]);
 
-    const hashedPassword = await bcrypt.hash(password, 10);
+    const role = !firstUserCheck ? "admin" : "user";
 
-    // First user becomes admin
-    const userCount = await db.collection("users").countDocuments();
-    const role = userCount === 0 ? "admin" : "user";
+    let result;
+    try {
+      result = await db.collection("users").insertOne({
+        name,
+        email,
+        password: hashedPassword,
+        role,
+        createdAt: new Date(),
+      });
+    } catch (insertErr) {
+      if (insertErr.code === 11000) {
+        return res.status(409).json({ error: "Email already registered" });
+      }
+      throw insertErr;
+    }
 
-    const result = await db.collection("users").insertOne({
-      name,
-      email,
-      password: hashedPassword,
-      role,
-      createdAt: new Date(),
+    const payload = { userId: result.insertedId.toString(), name, email, role };
+    const token = await new Promise((resolve, reject) => {
+      jwt.sign(payload, JWT_SECRET, { expiresIn: "7d" }, (err, encoded) => {
+        if (err) reject(err);
+        else resolve(encoded);
+      });
     });
-
-    const token = jwt.sign(
-      { userId: result.insertedId.toString(), name, email, role },
-      JWT_SECRET,
-      { expiresIn: "7d" }
-    );
 
     res.json({ token, user: { id: result.insertedId, name, email, role } });
   } catch (err) {
@@ -120,17 +128,22 @@ app.post("/auth/login", authLimiter, async (req, res) => {
     if (!email || !password)
       return res.status(400).json({ error: "Email and password required" });
 
-    const user = await db.collection("users").findOne({ email });
+    const user = await db.collection("users").findOne(
+      { email },
+      { projection: { password: 1, name: 1, email: 1, role: 1 } }
+    );
     if (!user) return res.status(401).json({ error: "Invalid credentials" });
 
     const valid = await bcrypt.compare(password, user.password);
     if (!valid) return res.status(401).json({ error: "Invalid credentials" });
 
-    const token = jwt.sign(
-      { userId: user._id.toString(), name: user.name, email: user.email, role: user.role },
-      JWT_SECRET,
-      { expiresIn: "7d" }
-    );
+    const payload = { userId: user._id.toString(), name: user.name, email: user.email, role: user.role };
+    const token = await new Promise((resolve, reject) => {
+      jwt.sign(payload, JWT_SECRET, { expiresIn: "7d" }, (err, encoded) => {
+        if (err) reject(err);
+        else resolve(encoded);
+      });
+    });
 
     res.json({
       token,

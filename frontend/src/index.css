@@ -868,6 +868,12 @@ body {
   padding-right: 44px;
 }
 
+/* Remove Edge's native password reveal icon to prevent overlap */
+.pw-wrap input::-ms-reveal,
+.pw-wrap input::-ms-clear {
+  display: none;
+}
+
 .pw-toggle {
   position: absolute;
   right: 0;
@@ -885,6 +891,7 @@ body {
   transition: color var(--transition), background var(--transition);
   /* Don't show focus ring on tab — it's tabIndex=-1 */
   outline: none;
+  z-index: 2;
 }
 
 .pw-toggle:hover {

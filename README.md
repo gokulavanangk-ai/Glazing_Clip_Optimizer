@@ -201,5 +201,5 @@ Open `http://localhost:3000` in your browser.
 optimization. Reach out at <gokulavanangk@gmail.com>.
 
 <div align="center">
-  <b>Built with ❤️ by <a href="https://github.com/gokulavanangk-ai">gokulavanangk-ai</a></b>
+  <b>Built with ❤️ by <a href="https://github.com/gokulavanangk-ai">Gokulavanan</a></b>
 </div>

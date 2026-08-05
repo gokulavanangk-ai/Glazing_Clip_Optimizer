@@ -5,6 +5,13 @@
 
 
 # =============================================================================
+# DOCUMENTATION
+# =============================================================================
+
+# Local documentation suite (generated/wip; tracked separately if needed)
+docs/
+
+# =============================================================================
 # DEPENDENCIES
 # =============================================================================
 
@@ -35,6 +42,8 @@ frontend/node_modules/
 # Backend env files
 backend/.env
 backend/.env.*
+# ...but the secret-free example template should be tracked
+!backend/.env.example
 
 # Frontend env files
 frontend/.env

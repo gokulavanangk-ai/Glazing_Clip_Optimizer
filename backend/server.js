@@ -5,8 +5,12 @@ const cors = require("cors");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const rateLimit = require("express-rate-limit");
+const helmet = require("helmet");
+const passport = require("passport");
+const { Strategy: GoogleStrategy } = require("passport-google-oauth20");
 
 const app = express();
+app.use(helmet({ hsts: false }));
 app.use(cors({ 
   origin: [
     "http://localhost:3000",
@@ -15,6 +19,7 @@ app.use(cors({
   ].filter(Boolean)
 }));
 app.use(express.json());
+app.use(passport.initialize());
 
 const PORT = process.env.PORT || 5000;
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -23,7 +28,24 @@ if (!JWT_SECRET) {
   process.exit(1);
 }
 
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
+const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET;
+const GOOGLE_CALLBACK_URL = process.env.GOOGLE_CALLBACK_URL;
+if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET || !GOOGLE_CALLBACK_URL) {
+  console.error("FATAL ERROR: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, and GOOGLE_CALLBACK_URL must be defined in environment variables for Google OAuth to work.");
+  process.exit(1);
+}
+
+const CLIENT_URL = process.env.CLIENT_URL || "http://localhost:3000";
 const MONGO_URL = process.env.MONGO_URL;
+if (!MONGO_URL) {
+  console.error("FATAL ERROR: MONGO_URL is not defined in environment variables.");
+  process.exit(1);
+}
+if (process.env.NODE_ENV === "production" && !process.env.CLIENT_URL) {
+  console.error("FATAL ERROR: CLIENT_URL must be set to the deployed frontend URL in production.");
+  process.exit(1);
+}
 
 let db;
 
@@ -34,6 +56,7 @@ MongoClient.connect(MONGO_URL)
     
     // Create necessary indexes (Critical Fix)
     await db.collection("users").createIndex({ email: 1 }, { unique: true });
+    await db.collection("users").createIndex({ googleId: 1 }, { unique: true, sparse: true });
     await db.collection("projects").createIndex({ userId: 1 });
     
     console.log("MongoDB Connected and Indexes Verified ✅");
@@ -167,6 +190,127 @@ app.get("/auth/me", authMiddleware, async (req, res) => {
     res.status(500).json({ error: "Server Error" });
   }
 });
+
+// ==========================
+// Google OAuth (Passport.js) — stateless, issues the same JWT as /auth/login
+// ==========================
+
+passport.use(
+  new GoogleStrategy(
+    {
+      clientID: GOOGLE_CLIENT_ID,
+      clientSecret: GOOGLE_CLIENT_SECRET,
+      callbackURL: GOOGLE_CALLBACK_URL,
+    },
+    async (accessToken, refreshToken, profile, done) => {
+      try {
+        if (!db) return done(new Error("Database not ready"));
+
+        const googleId = profile.id;
+        const email = profile.emails?.[0]?.value || null;
+        const name = profile.displayName || (email ? email.split("@")[0] : "Google User");
+        const avatar = profile.photos?.[0]?.value || null;
+
+        let user = await db.collection("users").findOne({ googleId });
+
+        // Account linking: no user for this googleId, but a local user with the
+        // same email exists -> link the account (set googleId only; keep their
+        // password and role untouched, no duplicate created).
+        if (!user && email) {
+          user = await db.collection("users").findOne({ email });
+          if (user) {
+            await db.collection("users").updateOne(
+              { _id: user._id },
+              { $set: { googleId } }
+            );
+          }
+        }
+
+        // No match at all -> create a new Google-only user.
+        if (!user) {
+          const firstUserCheck = await db
+            .collection("users")
+            .findOne({}, { projection: { _id: 1 } });
+          const role = !firstUserCheck ? "admin" : "user";
+
+          let result;
+          try {
+            result = await db.collection("users").insertOne({
+              name,
+              email,
+              password: null,
+              role,
+              googleId,
+              avatar,
+              authProvider: "google",
+              createdAt: new Date(),
+            });
+          } catch (insertErr) {
+            if (insertErr.code === 11000) {
+              // Concurrent signup race (duplicate googleId or email) — treat as failure.
+              return done(new Error("Account already exists"));
+            }
+            throw insertErr;
+          }
+          user = { _id: result.insertedId, name, email, role, avatar };
+        } else if (avatar && !user.avatar) {
+          // Reuse the stored profile picture on subsequent logins; only populate
+          // it on the first Google login if the account didn't have one yet.
+          await db.collection("users").updateOne(
+            { _id: user._id },
+            { $set: { avatar } }
+          );
+          user.avatar = avatar;
+        }
+
+        done(null, user);
+      } catch (err) {
+        done(err);
+      }
+    }
+  )
+);
+
+// Kick off Google OAuth handshake (requires a real browser navigation)
+app.get(
+  "/auth/google",
+  passport.authenticate("google", { scope: ["profile", "email"], session: false })
+);
+
+// Google redirects here after the user consents
+app.get(
+  "/auth/google/callback",
+  passport.authenticate("google", {
+    session: false,
+    failureRedirect: `${CLIENT_URL}/login?error=google_auth_failed`,
+  }),
+  (req, res) => {
+    const user = req.user;
+    const payload = {
+      userId: user._id.toString(),
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      avatar: user.avatar || null,
+    };
+
+    jwt.sign(payload, JWT_SECRET, { expiresIn: "7d" }, (err, token) => {
+      if (err) {
+        return res.redirect(`${CLIENT_URL}/login?error=google_auth_failed`);
+      }
+      const userParam = encodeURIComponent(
+        JSON.stringify({
+          id: user._id.toString(),
+          name: user.name,
+          email: user.email,
+          role: user.role,
+          avatar: user.avatar || null,
+        })
+      );
+      res.redirect(`${CLIENT_URL}/oauth-success?token=${token}&user=${userParam}`);
+    });
+  }
+);
 
 // ==========================
 // Combination Based Optimizer
@@ -461,6 +605,10 @@ app.get("/admin/stats", authMiddleware, adminMiddleware, async (req, res) => {
     console.error(err);
     res.status(500).json({ error: "Stats error" });
   }
+});
+
+app.get("/health", (req, res) => {
+  res.json({ status: "ok" });
 });
 
 app.listen(PORT, () => {

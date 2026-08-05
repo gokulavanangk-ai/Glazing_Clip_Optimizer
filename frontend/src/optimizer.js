@@ -249,4 +249,4 @@ function Optimizer() {
   );
 }
 
-export default Optimizer;I only added a reusable Password Visibility Toggle component and updated the Login and Signup pages to use it. I didn't change the existing authentication logic, validation, API calls, or form behavior."
+export default Optimizer;

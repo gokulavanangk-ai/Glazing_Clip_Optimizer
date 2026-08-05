@@ -1,17 +1,20 @@
 import { useState } from "react";
-import { Link, useNavigate, useLocation } from "react-router-dom";
+import { Link, useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import axios from "axios";
 import { useAuth } from "../context/AuthContext";
 import PasswordInput from "../comp/PasswordInput";
+import GoogleIcon from "../comp/GoogleIcon";
 
 import { API } from "../config";
 
 export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
   const { login } = useAuth();
 
   const registeredEmail = location.state?.registeredEmail || "";
+  const oauthError = searchParams.get("error");
 
   const [email, setEmail]       = useState(registeredEmail);
   const [password, setPassword] = useState("");
@@ -58,6 +61,12 @@ export default function Login() {
           </div>
         )}
 
+        {!error && oauthError && (
+          <div className="alert alert-danger" role="alert">
+            <span>⚠</span> Google sign-in failed. Please try again or use your email and password.
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} className="auth-form">
           <div className="auth-field">
             <label className="field-label" htmlFor="login-email">Email Address</label>
@@ -101,6 +110,19 @@ export default function Login() {
             )}
           </button>
         </form>
+
+        <div className="auth-divider">
+          <span>or</span>
+        </div>
+
+        <a
+          href={`${API}/auth/google`}
+          className="btn btn-outline w-full"
+          style={{ height: 44 }}
+        >
+          <GoogleIcon />
+          Continue with Google
+        </a>
 
         <p className="auth-footer">
           Don't have an account?{" "}

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import axios from "axios";
 import PasswordInput from "../comp/PasswordInput";
+import GoogleIcon from "../comp/GoogleIcon";
 
 import { API } from "../config";
 
@@ -129,6 +130,19 @@ export default function Signup() {
             )}
           </button>
         </form>
+
+        <div className="auth-divider">
+          <span>or</span>
+        </div>
+
+        <a
+          href={`${API}/auth/google`}
+          className="btn btn-outline w-full"
+          style={{ height: 44 }}
+        >
+          <GoogleIcon />
+          Continue with Google
+        </a>
 
         <p className="auth-footer">
           Already have an account?{" "}

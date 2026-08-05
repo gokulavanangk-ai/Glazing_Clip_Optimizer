@@ -78,7 +78,13 @@ function Navbar() {
                   aria-expanded={dropOpen}
                   title={user.name}
                 >
-                  <span className="nav-avatar">{initials}</span>
+                  <span className="nav-avatar">
+                    {user.avatar ? (
+                      <img className="nav-avatar-img" src={user.avatar} alt={user.name} referrerPolicy="no-referrer" />
+                    ) : (
+                      initials
+                    )}
+                  </span>
                   <span className="nav-avatar-name">{user.name.split(" ")[0]}</span>
                   <span style={{ fontSize: 10, opacity: 0.6 }}>▼</span>
                 </button>

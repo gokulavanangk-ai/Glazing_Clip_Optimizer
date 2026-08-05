@@ -45,7 +45,13 @@ export default function Profile() {
         {/* ── Avatar Card ── */}
         <section className="card profile-avatar-card" aria-label="User info">
           <div className="card-body" style={{ textAlign: "center", padding: "var(--space-8) var(--space-6)" }}>
-            <div className="profile-avatar">{initials}</div>
+            <div className="profile-avatar">
+              {user?.avatar ? (
+                <img className="profile-avatar-img" src={user.avatar} alt={user.name} referrerPolicy="no-referrer" />
+              ) : (
+                initials
+              )}
+            </div>
 
             <h2 style={{ fontSize: 20, fontWeight: 800, color: "var(--text-heading)", letterSpacing: "-0.4px", marginTop: "var(--space-4)" }}>
               {user?.name}

@@ -27,6 +27,7 @@ export function AuthProvider({ children }) {
     localStorage.setItem("gco_user", JSON.stringify(userVal));
     setToken(tokenVal);
     setUser(userVal);
+    setReady(true);
   };
 
   const logout = () => {

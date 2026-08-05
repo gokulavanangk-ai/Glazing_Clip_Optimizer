@@ -1,0 +1,32 @@
+# Render Blueprint (Infrastructure-as-Code)
+# Deploy from the repository root with:
+#   render blueprint launch --env .env.render  (or via the Render dashboard's "Blueprint" option)
+#
+# This file defines the production web service for the Glazing Clip Optimizer
+# backend (Express REST API + Google OAuth). It is declarative and reproducible.
+# The referenced secret values must be provided at deploy time (see DEPLOY.md).
+
+services:
+  - type: web
+    name: glazing-clip-optimizer-api
+    runtime: node
+    plan: free
+    buildCommand: npm install --prefix backend
+    startCommand: node backend/server.js
+    healthCheckPath: /health
+    envVars:
+      # Runtime port bound by Render (injected automatically). Keep PORT unset here.
+      - key: NODE_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true          # Render generates a strong random value on first deploy
+      - key: CLIENT_URL
+        value: https://glazing-clip-optimizer.vercel.app
+      - key: GOOGLE_CALLBACK_URL
+        sync: false                  # must match this service's /auth/google/callback below
+      - key: MONGO_URL
+        sync: false                  # set from your Atlas connection string
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false

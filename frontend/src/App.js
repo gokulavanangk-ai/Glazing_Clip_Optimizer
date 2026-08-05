@@ -4,16 +4,17 @@ import { AuthProvider } from "./context/AuthContext";
 import ProtectedRoute from "./comp/ProtectedRoute";
 import Navbar from "./comp/navbar";
 
-const Optimizer = React.lazy(() => import("./optimizer"));
-const History   = React.lazy(() => import("./history"));
-const Login     = React.lazy(() => import("./pages/Login"));
-const Signup    = React.lazy(() => import("./pages/Signup"));
-const Profile   = React.lazy(() => import("./pages/Profile"));
-const Blueprint = React.lazy(() => import("./pages/Blueprint"));
-const Admin     = React.lazy(() => import("./pages/Admin"));
-
 import "./index.css";
 import "./App.css";
+
+const Optimizer = React.lazy(() => import("./optimizer"));
+const History   = React.lazy(() => import("./history"));
+const Login         = React.lazy(() => import("./pages/Login"));
+const Signup        = React.lazy(() => import("./pages/Signup"));
+const OAuthSuccess  = React.lazy(() => import("./pages/OAuthSuccess"));
+const Profile       = React.lazy(() => import("./pages/Profile"));
+const Blueprint = React.lazy(() => import("./pages/Blueprint"));
+const Admin     = React.lazy(() => import("./pages/Admin"));
 
 function App() {
   return (
@@ -25,6 +26,7 @@ function App() {
             {/* Public routes */}
             <Route path="/login"  element={<Login />} />
             <Route path="/signup" element={<Signup />} />
+            <Route path="/oauth-success" element={<OAuthSuccess />} />
 
             {/* Protected routes */}
             <Route path="/" element={

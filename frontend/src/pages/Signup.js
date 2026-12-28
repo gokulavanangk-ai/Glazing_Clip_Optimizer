@@ -5,12 +5,26 @@ import PasswordInput from "../comp/PasswordInput";
 import GoogleIcon from "../comp/GoogleIcon";
 
 import { API } from "../config";
+import { startGoogleOAuth } from "../utils/pkce";
 
 export default function Signup() {
   const navigate = useNavigate();
   const [form, setForm] = useState({ name: "", email: "", password: "", confirm: "" });
   const [error, setError]   = useState("");
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+
+  const handleGoogle = async () => {
+    if (googleLoading) return;
+    setError("");
+    setGoogleLoading(true);
+    try {
+      await startGoogleOAuth(API);
+    } catch (err) {
+      setError(err?.message || "Could not start Google sign-in. Please try again.");
+      setGoogleLoading(false);
+    }
+  };
 
   const handleChange = (field, val) =>
     setForm((p) => ({ ...p, [field]: val }));
@@ -135,14 +149,25 @@ export default function Signup() {
           <span>or</span>
         </div>
 
-        <a
-          href={`${API}/auth/google`}
+        <button
+          type="button"
           className="btn btn-outline w-full"
           style={{ height: 44 }}
+          onClick={handleGoogle}
+          disabled={googleLoading}
         >
-          <GoogleIcon />
-          Continue with Google
-        </a>
+          {googleLoading ? (
+            <>
+              <span className="btn-spinner" />
+              Redirecting to Google…
+            </>
+          ) : (
+            <>
+              <GoogleIcon />
+              Continue with Google
+            </>
+          )}
+        </button>
 
         <p className="auth-footer">
           Already have an account?{" "}

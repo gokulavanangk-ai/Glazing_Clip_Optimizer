@@ -3,6 +3,16 @@ import axios from "axios";
 import { useAuth } from "../context/AuthContext";
 
 import { API } from "../config";
+import { formatWastePct } from "../utils/units";
+
+function adminWasteBadge(pct) {
+  if (pct === null || pct === undefined || pct === "") return "badge-neutral";
+  const n = Number(pct);
+  if (!Number.isFinite(n) || n < 0) return "badge-neutral";
+  if (n < 5) return "badge-success";
+  if (n < 15) return "badge-warning";
+  return "badge-danger";
+}
 
 export default function Admin() {
   const { authHeader } = useAuth();
@@ -61,10 +71,12 @@ export default function Admin() {
     }
   };
 
-  const fmt = (dateStr) =>
-    dateStr
-      ? new Date(dateStr).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
-      : "—";
+  const fmt = (dateStr) => {
+    if (!dateStr) return "—";
+    const d = new Date(dateStr);
+    if (Number.isNaN(d.getTime())) return "—";
+    return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  };
 
   return (
     <main className="gco-page">
@@ -96,8 +108,10 @@ export default function Admin() {
             <div className="stat-label">Total Projects</div>
           </div>
           <div className="stat-card">
-            <div className="stat-value stat-warning">{stats.totalWaste} ft</div>
-            <div className="stat-label">Total Waste</div>
+            <div className="stat-value stat-warning">
+              {Number.isFinite(Number(stats.totalWaste)) ? stats.totalWaste : "0.00"} {stats.totalWasteUnit || "ft"}
+            </div>
+            <div className="stat-label">Total Loss (inch jobs in ft)</div>
           </div>
         </div>
       )}
@@ -186,9 +200,9 @@ export default function Admin() {
                     <th>#</th>
                     <th>Site Name</th>
                     <th>Owner</th>
-                    <th>Clips</th>
-                    <th>Waste</th>
-                    <th>Waste %</th>
+                    <th>Bars</th>
+                    <th>Loss / Waste</th>
+                    <th>Loss %</th>
                     <th>Created</th>
                     <th>Action</th>
                   </tr>
@@ -197,15 +211,19 @@ export default function Admin() {
                   {projects.map((p, i) => (
                     <tr key={p._id}>
                       <td className="admin-td-num">{i + 1}</td>
-                      <td><div className="admin-user-name">{p.siteName}</div></td>
+                      <td><div className="admin-user-name">{p.siteName || "Untitled"}</div></td>
                       <td className="admin-td-muted">{p.userName || "—"}</td>
                       <td>
-                        <span className="badge badge-primary">🔩 {p.totalRods}</span>
+                        <span className="badge badge-primary">🔩 {p.totalRods ?? p.rods?.length ?? "—"}</span>
                       </td>
-                      <td className="admin-td-muted">{p.totalWaste} ft</td>
+                      <td className="admin-td-muted">
+                        {p.unit === "in"
+                          ? p.totalLossLabel || `${p.totalLossInches ?? "—"}"`
+                          : `${p.totalWaste ?? "—"} ft (legacy)`}
+                      </td>
                       <td>
-                        <span className={`badge ${Number(p.wastePercentage) < 5 ? "badge-success" : Number(p.wastePercentage) < 15 ? "badge-warning" : "badge-danger"}`}>
-                          {p.wastePercentage}%
+                        <span className={`badge ${adminWasteBadge(p.wastePercentage)}`}>
+                          {formatWastePct(p.wastePercentage)}%
                         </span>
                       </td>
                       <td className="admin-td-muted">{fmt(p.createdAt)}</td>

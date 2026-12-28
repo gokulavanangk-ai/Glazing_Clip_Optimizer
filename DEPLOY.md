@@ -1,8 +1,6 @@
 # Glazing Clip Optimizer — Production Deployment Guide
 
-Production-ready deployment documentation for the **Glazing Clip Optimizer** full-stack
-application. This guide is written for a developer who has never touched the project and
-wants to deploy or maintain it in production.
+Production deployment documentation for the **Glazing Clip Optimizer** full-stack application.
 
 ---
 
@@ -14,13 +12,8 @@ wants to deploy or maintain it in production.
 4. [Prerequisites](#4-prerequisites)
 5. [MongoDB Atlas Configuration](#5-mongodb-atlas-configuration)
 6. [Google OAuth Configuration](#6-google-oauth-configuration)
-   - [Create the OAuth Client](#create-the-oauth-client)
-   - [Authorized JavaScript Origins](#authorized-javascript-origins)
-   - [Authorized Redirect URIs](#authorized-redirect-uris)
 7. [Required Environment Variables](#7-required-environment-variables)
 8. [Render Deployment (Backend)](#8-render-deployment-backend)
-   - [Option A: Blueprint (`render.yaml`)](#option-a-blueprint-renderyaml)
-   - [Option B: Manual Web Service](#option-b-manual-web-service)
 9. [Vercel Deployment (Frontend)](#9-vercel-deployment-frontend)
 10. [CORS Configuration](#10-cors-configuration)
 11. [HTTPS Requirements](#11-https-requirements)
@@ -38,45 +31,47 @@ wants to deploy or maintain it in production.
 ┌─────────────┐    HTTPS/CORS     ┌──────────────────┐    MongoDB Driver   ┌──────────────┐
 │   Vercel    │ ────────────────► │    Render (Node) │ ─────────────────► │ MongoDB Atlas│
 │  Frontend   │   JSON REST API   │  Express REST API │                     │  (MongoDB)  │
-│ React 19    │                   │   backend/server.js │                   │  glassing_  │
+│ React 19    │                   │ backend/server.js │                     │  glassing_  │
 │ SPA + JWT   │                   │  + Google OAuth   │                     │  optimizer   │
 └─────────────┘                   └──────────────────┘                     └──────────────┘
         ▲                                    ▲
-        │          Google OAuth 2.0           │
+        │          Google OAuth 2.0 (S256 PKCE + state cookie)
         └───────────────  Google ─────────────┘
                         (OAuth consent)
 ```
 
-- **Frontend** — React 19 single-page application deployed on **Vercel**. It is a static
-  build (`react-scripts build`) served over HTTPS.
-- **Backend** — A single-file Express 5 REST API (`backend/server.js`) deployed on
-  **Render**. It talks directly to MongoDB via the native `mongodb` driver (no Mongoose
-  models; collections are used directly).
-- **Database** — **MongoDB Atlas** cluster. Database name: `glassing_optimizer`.
-- **Authentication** — Two mechanisms:
-  1. **Email/password** (`POST /auth/register`, `POST /auth/login`) with bcrypt-hashed
-     passwords.
-  2. **Google OAuth** (`GET /auth/google`, `GET /auth/google/callback`) via Passport.js.
-  Both issue a stateless **JWT** (`7d` expiry) signed with `JWT_SECRET`. The frontend
-  stores the token in `localStorage` (`gco_token`) and the user profile in `gco_user`.
+- **Frontend** — React 19 SPA (`react-scripts build`) served over HTTPS on Vercel. Client-side routes
+  include `/login`, `/signup`, `/oauth-success`, `/`, `/blueprint/:id`, `/history`, `/admin`, `/profile`.
+- **Backend** — Express 5 app in `backend/server.js`, which imports `./lib/units` and `./lib/optimizer`.
+  Uses native `mongodb` driver (collections directly, no Mongoose models at runtime).
+- **Database** — MongoDB Atlas, database name `glassing_optimizer`. Four collections: `users`,
+  `projects`, `oauth_states`, `oauth_codes`.
+- **Authentication**:
+  1. Email/password (`POST /auth/register`, `POST /auth/login`) with bcrypt (`cost = 10`).
+  2. Google OAuth with two-layer S256 PKCE, session-bound state cookie, and a short-lived one-time code exchange.
+  Both issue a JWT (`7d` expiry) signed with `JWT_SECRET`. The SPA stores the JWT in `localStorage`
+  (`gco_token`) and the public user profile in `localStorage` (`gco_user`).
 
-### Auth flow at a glance
+### Auth & route summary
 
-| Action                | Endpoint                                    | Notes                                             |
-| --------------------- | ------------------------------------------- | ------------------------------------------------- |
-| Register              | `POST /auth/register`                       | Rate-limited; first user becomes `admin`          |
-| Login                 | `POST /auth/login`                          | Rate-limited (max 20 / 15 min per IP)             |
-| Current user          | `GET /auth/me`                              | Requires `Authorization: Bearer <jwt>`            |
-| Google login start    | `GET /auth/google`                          | 302 → Google consent screen                       |
-| Google callback       | `GET /auth/google/callback`                 | 302 → `{CLIENT_URL}/oauth-success?token=...&user=...` |
-| OAuth failure         | —                                           | 302 → `{CLIENT_URL}/login?error=google_auth_failed` |
-| Health check          | `GET /health`                               | Public; returns `{ "status": "ok" }`              |
-| Optimize              | `POST /optimize`                            | Requires JWT                                      |
-| Projects CRUD         | `/projects...`                              | Requires JWT                                      |
-| Admin (users/stats)   | `/admin/users`, `/admin/projects`, `/admin/stats` | Requires JWT **and** `role === "admin"`   |
+| Action              | Endpoint                                      | Notes                                                                 |
+| ------------------- | --------------------------------------------- | --------------------------------------------------------------------- |
+| Register            | `POST /auth/register`                         | Rate-limited (20 / 15 min / IP); first user becomes `admin`            |
+| Login               | `POST /auth/login`                            | Rate-limited (20 / 15 min / IP); `401` for unknown email/Google-only/wrong password |
+| Current user        | `GET /auth/me`                                | Bearer JWT; returns user document without `password`                  |
+| Logout              | `POST /auth/logout`                           | Bearer JWT; `$inc` `tokenVersion` by 1 → revokes all JWTs for that user |
+| Google login start  | `GET /auth/google?challenge=<43-char-base64url>` | Rate-limited. **`challenge` required** (`400` JSON otherwise); sets `gco_oauth_state` cookie; 302 → Google consent |
+| Google callback     | `GET /auth/google/callback`                   | Verifies state cookie + consumes `oauth_states` doc; 302 → `{CLIENT_URL}/oauth-success?code=<one-time-code>` |
+| OAuth code exchange | `POST /auth/oauth/exchange`                   | Rate-limited. Body `{ code, codeVerifier }` → `{ token, user }`        |
+| OAuth failure       | —                                             | 302 → `{CLIENT_URL}/login?error=google_auth_failed`                   |
+| Health check        | `GET /health`                                 | Public; `200 {"status":"ok"}`                                         |
+| Optimize            | `POST /optimize`                              | Bearer JWT; `previewOnly: true` does **not** insert into `projects`    |
+| Projects            | `/projects...`                                | Bearer JWT (`GET /projects`, `/projects/stats`, `/projects/search?q=`, `/projects/:id`) |
+| Admin               | `/admin/...`                                  | Bearer JWT **and** current DB `role === "admin"`                       |
 
-The JWT payload is `{ userId, name, email, role, avatar }`. Authorization is enforced
-server-side by `authMiddleware` (verifies Bearer token) and `adminMiddleware` (checks role).
+The JWT payload is `{ userId, name, email, role, tokenVersion }`. `authMiddleware` verifies the JWT
+signature/expiry **and** loads the user from MongoDB on every protected request, enforcing current
+`role` and `tokenVersion` (revocation). Role demotion and account deletion take effect immediately.
 
 ---
 
@@ -84,12 +79,12 @@ server-side by `authMiddleware` (verifies Bearer token) and `adminMiddleware` (c
 
 | Layer        | Technology                                  | Version notes                |
 | ------------ | ------------------------------------------- | ---------------------------- |
-| Frontend     | React (Create React App / react-scripts)    | React 19, react-router-dom 7 |
+| Frontend     | React (Create React App / react-scripts)    | React 19, react-router-dom 7, custom CSS (no Bootstrap CDN) |
 | Backend      | Express                                     | Express 5                    |
 | Database     | MongoDB via native driver                   | `mongodb` driver v7          |
-| Auth         | `passport` + `passport-google-oauth20`, `jsonwebtoken`, `bcryptjs` | —   |
-| Security     | `helmet`, `cors`, `express-rate-limit`      | —                            |
-| Hosting      | Vercel (frontend), Render (backend)         | HTTPS both                   |
+| Auth         | `passport` + `passport-google-oauth20` (`pkce: true`), `jsonwebtoken`, `bcryptjs` | — |
+| Security     | `helmet` (`hsts: false`), `cors`, `express-rate-limit` | `trust proxy` set to `1` |
+| Hosting      | Vercel (frontend), Render (backend; Vercel serverless also supported via `backend/vercel.json`) | HTTPS both |
 | DB hosting   | MongoDB Atlas                               | Free M0 cluster is sufficient |
 
 ---
@@ -100,22 +95,30 @@ server-side by `authMiddleware` (verifies Bearer token) and `adminMiddleware` (c
 glassing_clip_optimizer/
 ├── DEPLOY.md                  # This document
 ├── backend/
-│   ├── server.js              # Entire REST API + Google OAuth (single file)
-│   ├── package.json           # npm start → node server.js
-│   ├── render.yaml            # Render Blueprint (Infrastructure-as-Code)
-│   ├── .env.example           # Template for required env vars
-│   └── (benchmark.js, verify_db.js — dev utilities, not part of runtime)
+│   ├── server.js              # Express routes + OAuth (`createApp`, `startServer`, default export)
+│   ├── lib/
+│   │   ├── units.js           # Exact rational parsing/formatting (required by server.js)
+│   │   └── optimizer.js       # Cutting model + solver (required by server.js)
+│   ├── test/                  # node:test suites + helpers/inMemoryDb.js
+│   ├── package.json           # `npm start` -> `node server.js`, `npm test` -> `node --test test/`
+│   ├── render.yaml            # Render Blueprint (at backend/render.yaml)
+│   ├── vercel.json            # Optional Vercel serverless config for backend (`@vercel/node`)
+│   └── .env.example           # Template for required env vars
 ├── frontend/
 │   ├── src/
-│   │   ├── config.js          # API base URL from REACT_APP_API_URL
-│   │   ├── context/AuthContext.js  # JWT/localStorage auth state
-│   │   └── ...                # pages, components
-│   ├── .env                   # LOCAL dev vars only (gitignored)
+│   │   ├── config.js          # `API` = (REACT_APP_API_URL || "http://localhost:5000") with trailing slashes stripped
+│   │   ├── utils/pkce.js      # Web Crypto PKCE verifier/challenge + sessionStorage
+│   │   ├── context/AuthContext.js
+│   │   └── ...                # pages (OAuthSuccess, Login, Blueprint, ...), components
+│   ├── public/index.html      # Static HTML shell — NO external CDN CSS/JS/fonts
 │   └── package.json           # CRA build
+└── scripts/
+    └── smoke-e2e.js           # Optional local headless-Chrome verification script
 ```
 
-> **Important:** The entire backend lives in one file (`backend/server.js`). Do not
-> refactor or rename it; deployment scripts and health checks reference it directly.
+> **Important:**
+> - `backend/server.js` must stay at `backend/server.js`, and it now **requires `backend/lib/units.js` and `backend/lib/optimizer.js`**. Deployment scripts, Dockerfiles, and custom packaging must include `backend/lib/` (and `backend/package.json` dependencies).
+> - `render.yaml` is located at **`backend/render.yaml`** (not repo root). When creating a Render Blueprint, set the Blueprint file path to `backend/render.yaml` (or create a manual web service with Root Directory left blank and the commands below).
 
 ---
 
@@ -123,356 +126,301 @@ glassing_clip_optimizer/
 
 - Git access to the repository (e.g., GitHub).
 - Accounts for:
-  - **Render** — https://render.com
-  - **Vercel** — https://vercel.com (free tier)
+  - **Render** — https://render.com (or **Vercel** if hosting backend on Vercel)
+  - **Vercel** — https://vercel.com
   - **MongoDB Atlas** — https://www.mongodb.com/atlas (free M0 cluster)
   - **Google Cloud Console** — https://console.cloud.google.com (OAuth credentials)
-- Node.js **18+** and npm locally (only needed for local dev / builds).
+- Node.js **20+** for the server (Node **22+** recommended for local tests/smoke script), and npm locally for builds.
 
 ---
 
 ## 5. MongoDB Atlas Configuration
 
-1. Log in to [MongoDB Atlas](https://www.mongodb.com/atlas) and **Build a Database**
-   (free **M0** cluster is fine).
-2. Choose a cloud provider/region close to your users (e.g., AWS `us-east-1`).
-3. **Create a database user** (Security → Database Access):
-   - User name: e.g. `glassing_app`
-   - Password: generate a strong one (stored in your Render env vars).
-   - Leave **Built-in Role: `Read and write to any database`**.
-4. **Configure Network Access** (Security → Network Access):
-   - For a production app, ideally restrict to your backend's egress IPs.
-   - Simplest acceptable default: **Allow access from anywhere** (`0.0.0.0/0`) — but see
-     [Security Best Practices](#14-security-best-practices) for the hardening option.
-5. Click **Connect → Connect your application** and copy the **connection string**:
-   ```
-   mongodb+srv://<dbuser>:<dbpassword>@<cluster>.mongodb.net/?retryWrites=true&w=majority
-   ```
-   The backend connects to database **`glassing_optimizer`** automatically (hard-coded in
-   `server.js`). You may append `/glassing_optimizer` to the string for clarity.
-6. No schema/migration setup is required: on boot the server creates the following indexes:
-   - `users.email` — unique
-   - `users.googleId` — unique, sparse (only for OAuth accounts)
-   - `projects.userId`
+1. Log in to MongoDB Atlas and create a cluster (free **M0** is fine).
+2. **Database Access** → create a database user with a strong password (`Read and write to any database` or scoped to `glassing_optimizer` read/write plus index creation rights).
+   - The app creates indexes automatically (`createIndex`), so the DB user needs permission to create indexes on `users`, `projects`, `oauth_states`, and `oauth_codes`.
+3. **Network Access** → allow your backend egress IPs (or `0.0.0.0/0` as a simple default; restrict later).
+4. Copy the connection string (`mongodb+srv://...`). The backend uses database **`glassing_optimizer`** (`client.db("glassing_optimizer")` by default).
+5. **Indexes & migration:**
+   - On first database access (`ensureIndexes`, memoized per DB connection), the server ensures:
+     - `users`: `{ email: 1 }` **unique**, `{ googleId: 1 }` **unique, sparse**
+     - `projects`: `{ userId: 1 }`
+     - `oauth_states`: `{ stateHash: 1 }` **unique**, `{ expiresAt: 1 }` **TTL `expireAfterSeconds: 0`**
+     - `oauth_codes`: `{ codeHash: 1 }` **unique**, `{ expiresAt: 1 }` **TTL `expireAfterSeconds: 0`**
+   - `oauth_states` and `oauth_codes` are new collections — MongoDB creates them automatically on first write/index creation. Existing `users` and `projects` indexes are left intact.
+   - **No migration script is required**:
+     - Existing `users` documents without `tokenVersion` are treated as `tokenVersion = 0` (same for legacy JWTs without `tokenVersion` in payload), so existing sessions keep working until the first logout increments `tokenVersion`.
+     - Legacy `projects` documents (no `unit: "in"` or legacy foot-based fields) are preserved untouched and rendered by the UI as legacy records; corrupted legacy docs (`NaN`, missing fields) are displayed in a non-crashing "preserved data" warning state.
 
 ---
 
 ## 6. Google OAuth Configuration
 
-OAuth is handled server-side with `passport-google-oauth20`. You must register your
-**production backend URL** in Google; Google rejects any unregistered callback URI.
+OAuth uses `passport-google-oauth20` with `pkce: true`, `state: true`, and a custom state store.
+Register your **backend callback URL** in Google.
 
 ### Create the OAuth Client
 
-1. Go to [Google Cloud Console](https://console.cloud.google.com) → select/create a project.
+1. Google Cloud Console → select/create a project.
 2. **APIs & Services → OAuth consent screen**:
-   - User type: **External**.
-   - Add your email and an app name (e.g., "Glazing Clip Optimizer").
-   - Add any test users you need while the app is in "Testing" mode.
-   - Click **Publish app** before relying on it for real users.
+   - User type: **External**, app name (e.g., "Glazing Clip Optimizer"), support email.
+   - Add test users while in **Testing** mode; **Publish app** for general users.
 3. **APIs & Services → Credentials → Create Credentials → OAuth client ID**:
    - Application type: **Web application**.
-   - Copy the generated **Client ID** and **Client secret** — these go into your backend
-     env vars (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`).
+   - Copy **Client ID** and **Client secret** into `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
 
 ### Authorized JavaScript Origins
 
-Add **each** origin that will load the frontend and initiate OAuth:
+Add the SPA origin(s) that initiate login (no trailing slash):
 
-| Environment | Authorized JavaScript Origin                 |
-| ----------- | -------------------------------------------- |
-| Production  | `https://glazing-clip-optimizer.vercel.app`  |
-| Local dev   | `http://localhost:3000`                      |
-
-> Use the exact scheme/host/port. Do **not** include a trailing `/`.
+| Environment | Authorized JavaScript Origin                |
+| ----------- | ------------------------------------------- |
+| Production  | `https://glazing-clip-optimizer.vercel.app` |
+| Local dev   | `http://localhost:3000`                     |
 
 ### Authorized Redirect URIs
 
-Add **each** callback the backend can land on. These must exactly match the
-`GOOGLE_CALLBACK_URL` env var:
+Add each **backend** callback that Google can redirect to. These must **byte-identically** match
+`GOOGLE_CALLBACK_URL` on the backend:
 
-| Environment | Authorized Redirect URI                                |
-| ----------- | ------------------------------------------------------ |
-| Production  | `https://<your-backend>.onrender.com/auth/google/callback` |
-| Local dev   | `http://localhost:5000/auth/google/callback`           |
+| Environment | Authorized Redirect URI                                      |
+| ----------- | ------------------------------------------------------------ |
+| Render prod | `https://<your-backend>.onrender.com/auth/google/callback`   |
+| Vercel API  | `https://<your-backend>.vercel.app/auth/google/callback`     |
+| Local dev   | `http://localhost:5000/auth/google/callback`                 |
 
-> The path `/auth/google/callback` is defined in `backend/server.js`. If you rename the
-> Render service, update **both** this URI list **and** the `GOOGLE_CALLBACK_URL` env var.
+> You do **not** register `/oauth-success` in Google Console — Google only redirects to
+> `/auth/google/callback` on the API. The backend then redirects to `{CLIENT_URL}/oauth-success?code=...`.
+> SPA callback `/oauth-success` must be handled by the SPA host's fallback routing (section 9).
 
 ---
 
 ## 7. Required Environment Variables
 
-### Backend — Render
+### Backend — Render (or Vercel serverless backend)
 
 | Variable               | Required | Notes                                                                 |
 | ---------------------- | -------- | --------------------------------------------------------------------- |
-| `MONGO_URL`            | **Yes**  | Atlas connection string (fail-fast: server exits if missing).         |
-| `JWT_SECRET`           | **Yes**  | Long random string (fail-fast). Never reuse the dev value.            |
-| `GOOGLE_CLIENT_ID`     | **Yes**  | From Google OAuth client (fail-fast).                                 |
-| `GOOGLE_CLIENT_SECRET` | **Yes**  | From Google OAuth client (fail-fast).                                 |
-| `GOOGLE_CALLBACK_URL`  | **Yes**  | `https://<backend>.onrender.com/auth/google/callback` (fail-fast).    |
-| `CLIENT_URL`           | **Yes**  | `https://glazing-clip-optimizer.vercel.app` (required in prod).       |
-| `PORT`                 | No       | **Do not set** — Render injects it automatically.                     |
-| `NODE_ENV`             | No       | Render sets `production` automatically.                               |
+| `MONGO_URL`            | **Yes**  | Atlas connection string (`startServer` fails fast if missing).        |
+| `JWT_SECRET`           | **Yes**  | Long random string (`startServer` fails fast).                        |
+| `GOOGLE_CLIENT_ID`     | Optional | Google OAuth client ID; required to enable Google sign-in.            |
+| `GOOGLE_CLIENT_SECRET` | Optional | Google OAuth client secret; required to enable Google sign-in.        |
+| `GOOGLE_CALLBACK_URL`  | Optional | `https://<backend>/auth/google/callback`; required for Google sign-in. |
+| `CLIENT_URL`           | **Yes**  | `https://glazing-clip-optimizer.vercel.app` — required when `NODE_ENV=production` in `startServer`; used for CORS **and** OAuth redirects. |
+| `PORT`                 | No       | Render injects `PORT` automatically — do not hardcode.               |
+| `NODE_ENV`             | Yes for secure cookie | Must be `production` in prod so `gco_oauth_state` gets the **`Secure`** attribute. Render sets this via `render.yaml`; Vercel sets it for production deployments. |
 
-If any of the fail-fast variables are missing, the server logs
-`FATAL ERROR: ...` and exits immediately — this is intentional so a misconfigured
-deployment cannot quietly half-boot.
+- On **Render** (`npm start` / `node backend/server.js` -> `startServer`), missing required variables cause `FATAL ERROR: Missing required environment variables: ...` and exit code 1 (intentional fail-fast).
+- On **Vercel serverless** (`module.exports = defaultApp` from `createApp()`), the module is imported rather than run via `startServer`:
+  - Env validation is **not** fail-fast at import; missing `MONGO_URL` surfaces as request errors (`500`), and missing Google credentials make `/auth/google` return `503` JSON.
+  - Set `MONGO_URL`, `JWT_SECRET`, `CLIENT_URL`, and `NODE_ENV=production` in the Vercel project. Set all three Google OAuth variables only when enabling Google sign-in.
 
 ### Frontend — Vercel (build-time)
 
 | Variable            | Required | Notes                                                              |
 | ------------------- | -------- | ------------------------------------------------------------------ |
-| `REACT_APP_API_URL` | **Yes**  | `https://<your-backend>.onrender.com` (no trailing slash). Injected at build time; consumed by `frontend/src/config.js`. |
+| `REACT_APP_API_URL` | **Yes** in prod | `https://<your-backend>.onrender.com` — **origin only, no `/api` suffix and no trailing slash**. Baked in at build time; defaults to `http://localhost:5000` if unset. |
 
-> The frontend is a **static build**: `REACT_APP_API_URL` is baked in at build time.
-> If you change your backend URL, you must **rebuild/redeploy** the frontend on Vercel.
+> Changing `REACT_APP_API_URL` requires a **new frontend build/deploy** on Vercel.
 
 ### Local development (`.env` files — gitignored)
 
-- `backend/.env` — copy from `backend/.env.example`. Set `MONGO_URL`, `JWT_SECRET`,
-  Google creds, `GOOGLE_CALLBACK_URL=http://localhost:5000/auth/google/callback`.
-  `CLIENT_URL` may be omitted locally (defaults to `http://localhost:3000`).
-- `frontend/.env` — contains `REACT_APP_API_URL=http://localhost:5000`.
+- `backend/.env` — copy from `backend/.env.example`. Set `MONGO_URL`, `JWT_SECRET`, Google credentials,
+  `GOOGLE_CALLBACK_URL=http://localhost:5000/auth/google/callback`, `CLIENT_URL=http://localhost:3000`,
+  `NODE_ENV=development` (or leave `NODE_ENV` unset so the cookie works over HTTP localhost).
+- `frontend/.env` — `REACT_APP_API_URL=http://localhost:5000` (or omit to use the default).
 
 ---
 
 ## 8. Render Deployment (Backend)
 
-You have two options. **Option A (Blueprint)** is the recommended, reproducible path and
-matches the committed `backend/render.yaml`.
+### Option A: Blueprint (`backend/render.yaml`)
 
-### Option A: Blueprint (`render.yaml`)
-
-The file `backend/render.yaml` defines the service declaratively.
-
-1. In the Render dashboard, click **New → Blueprint** and select this repository.
-2. Render reads `render.yaml` from the repo root; point it at the file if it doesn't
-   auto-detect it (the blueprint lives at `backend/render.yaml`).
-3. For every `sync: false` variable (`MONGO_URL`, `GOOGLE_CLIENT_ID`,
-   `GOOGLE_CLIENT_SECRET`), Render will prompt you for the value. For
-   `GOOGLE_CALLBACK_URL`, enter `https://<your-backend>.onrender.com/auth/google/callback`.
-   `JWT_SECRET` is generated automatically on first deploy.
-4. Confirm the build/start commands (they come from the blueprint):
+1. Render dashboard → **New → Blueprint** → select repository.
+2. **Important:** the blueprint file lives at `backend/render.yaml` — set the Blueprint path to `backend/render.yaml` if Render does not find a root `render.yaml`.
+3. Blueprint values:
    - Build: `npm install --prefix backend`
    - Start: `node backend/server.js`
-   - Health check: `GET /health`
-5. Click **Apply** and wait for the deploy. The service URL will be
-   `https://glazing-clip-optimizer-api.onrender.com` (or the name you chose).
-
-> **Note:** `GOOGLE_CALLBACK_URL` can also be **sync: true** if you always deploy the
-> backend on Render; with the name above it resolves automatically. The committed
-> version uses `sync: false` so you can confirm/override the URL.
+   - Health check: `/health`
+   - `NODE_ENV`: `production` (set in blueprint)
+   - `JWT_SECRET`: generated by Render (`generateValue: true`)
+   - `CLIENT_URL`: `https://glazing-clip-optimizer.vercel.app` (edit if your SPA URL differs)
+   - `GOOGLE_CALLBACK_URL`, `MONGO_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`: `sync: false` → prompted at deploy time. Set `GOOGLE_CALLBACK_URL=https://<your-backend>.onrender.com/auth/google/callback`.
+4. Click **Apply** and wait for deploy.
 
 ### Option B: Manual Web Service
 
-1. Render → **New → Web Service** → connect the repository.
-2. Settings:
-   - **Name:** `glazing-clip-optimizer-api`
-   - **Environment:** `Node`
+1. Render → **New → Web Service** → connect repository.
+2. Settings (leave **Root Directory** unset so `backend/` paths resolve):
+   - **Runtime:** `Node`
    - **Build Command:** `npm install --prefix backend`
    - **Start Command:** `node backend/server.js`
-   - **Instance Type:** Free (or Starter for production SLA)
-3. **Environment** tab — add every variable from the [table](#backend--render).
-4. **Health Check Path:** `/health`.
-5. **Create Web Service**, then deploy.
+   - **Health Check Path:** `/health`
+3. **Environment** tab — set every variable from [section 7](#backend--render-or-vercel-serverless-backend) (`NODE_ENV=production`, do **not** set `PORT`).
 
-> Render's free tier **spins down** idle instances; the first request after idle may take
-> 30–60 s to respond (cold start). Use a paid plan (Starter, ~$7/mo) if you need
-> always-on performance. See [Troubleshooting](#15-troubleshooting-guide).
+> Render free tier spins down when idle (first request can take 30–60 s). Google OAuth token exchange
+> happens server-to-server on callback, so an idle backend waking up during login is fine as long as
+> the 10-minute state TTL has not elapsed.
 
 ---
 
 ## 9. Vercel Deployment (Frontend)
 
-1. Push the repo to GitHub and import it in **Vercel** → **Add New → Project**.
-2. Set the **Root Directory** to `frontend` (the React app lives there).
-3. Framework preset: **Create React App** (Vercel auto-detects; default build command
-   `npm run build`, output `build`).
-4. **Environment Variables** (set on the project):
-   - `REACT_APP_API_URL = https://<your-backend>.onrender.com`
-5. **Deploy.** Production URL will be `https://glazing-clip-optimizer.vercel.app`
-   (customize in **Settings → Domains** if desired).
+1. Import the repo in Vercel → **Add New → Project**.
+2. Set **Root Directory** to `frontend`.
+3. Framework preset: **Create React App** (`npm run build`, output `build`).
+   - Vercel's Create React App preset configures SPA fallback rewrites automatically, so `/oauth-success`, `/blueprint/:id`, etc. serve `index.html`.
+   - If you override `vercel.json` or use another static host, you **must** rewrite non-file routes to `/index.html` (200, not 301/302) — otherwise `${CLIENT_URL}/oauth-success?code=...` will 404 after Google login.
+4. **Environment Variables**: `REACT_APP_API_URL = https://<your-backend>.onrender.com` (no `/api`, no trailing slash).
+5. **Deploy.** Verify the deployed domain matches `CLIENT_URL` on the backend **exactly** (scheme + host, no path, no trailing slash).
 
-> The `frontend/.env` file in the repo is for **local development only** and is
-> gitignored. Vercel uses the dashboard env vars, not the local file.
+### Optional: hosting the backend on Vercel instead of Render
+
+`backend/server.js` exports the Express `app` by default and `backend/vercel.json` routes `/(.*)` to `server.js` via `@vercel/node`:
+- Set Root Directory to `backend` on a separate Vercel project and set all backend env vars from section 7 (`GOOGLE_CALLBACK_URL=https://<api-vercel-project>.vercel.app/auth/google/callback`).
+- Register that callback URI in Google Cloud Console as well.
+- `MONGO_URL` must point to a reachable MongoDB (Atlas, not localhost).
 
 ---
 
 ## 10. CORS Configuration
 
-The backend restricts which origins may call it (`backend/server.js`):
+Actual CORS configuration in `backend/server.js` (`createApp`):
 
 ```js
+const DEFAULT_ALLOWED_ORIGINS = [
+  "http://localhost:3000",
+  "https://glazing-clip-optimizer.vercel.app",
+];
+const allowedOrigins = Array.from(new Set([...DEFAULT_ALLOWED_ORIGINS, clientUrl].filter(Boolean)));
+
 app.use(cors({
-  origin: [
-    "http://localhost:3000",                        // local dev
-    "https://glazing-clip-optimizer.vercel.app",    // production frontend
-    process.env.CLIENT_URL,                          // overridable
-  ].filter(Boolean)
+  origin(origin, cb) {
+    if (!origin) return cb(null, true);                       // curl / health checks / same-origin navigation
+    if (allowedOrigins.includes(origin)) return cb(null, origin);
+    return cb(null, false);
+  },
+  credentials: false,
+  methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization"],
 }));
 ```
 
-- `CLIENT_URL` is added automatically, so you only need to set it in production (which
-  the app already requires).
-- If you deploy the frontend to a **different** domain, add that domain to the `origin`
-  array in `server.js` (and to the Google Authorized JavaScript Origins).
-- Cookies are **not** used — the frontend sends `Authorization: Bearer <jwt>` — so
-  `credentials: true` is intentionally not set.
+- `CLIENT_URL` is added to the allow-list automatically. If your SPA runs on an additional origin (e.g., a preview domain or custom domain different from `CLIENT_URL`), add it to `DEFAULT_ALLOWED_ORIGINS` in `server.js` (or set `CLIENT_URL` to it if it is also your canonical SPA origin).
+- **`credentials: false` is intentional and correct**: API calls use `Authorization: Bearer <jwt>`, not cross-origin cookies. The `gco_oauth_state` cookie lives on the **API origin** and is set/read during **top-level browser navigations** (`window.location.assign` to `/auth/google`, Google redirect to `/auth/google/callback`), not cross-origin `fetch`/XHR. Its `SameSite=Lax` setting allows the top-level GET callback from Google to carry the cookie.
 
 ---
 
 ## 11. HTTPS Requirements
 
-- **Frontend (Vercel):** HTTPS is automatic and required; HTTP requests are redirected to
-  HTTPS. TLS is terminated by Vercel.
-- **Backend (Render):** Every service gets `https://...onrender.com` with a managed TLS
-  certificate. HTTP requests are redirected to HTTPS.
-- The backend uses `helmet` for security headers with `hsts: false` because the hosting
-  platforms manage HSTS at the edge. You do **not** need to terminate TLS in Node.
-- **Critical:** All OAuth and callback URLs used in Google Cloud Console and env vars must
-  be `https://` in production. The backend refuses to start without `CLIENT_URL` when
-  `NODE_ENV=production`, which prevents a misconfiguration where OAuth redirects users to
-  `http://localhost:3000`.
+- **Frontend (Vercel):** HTTPS required. Web Crypto `crypto.subtle.digest` (used to compute the PKCE challenge) is only exposed in **secure contexts** (`https://...` or `http://localhost`). Users visiting the SPA over plain HTTP on a LAN IP cannot start Google sign-in (`computeCodeChallenge` throws a clear error on the login page).
+- **Backend (Render / Vercel):** HTTPS managed by the platform. `GOOGLE_CALLBACK_URL` must be `https://` in production.
+- **Cookie `Secure` flag:** controlled by `NODE_ENV === "production"`. Never set `NODE_ENV=production` for a local `http://` test unless you want the browser to reject the state cookie (which then causes callback `Missing or mismatched state cookie` failures).
+- `helmet` runs with `hsts: false` because hosting edges manage HSTS; CSP is `helmet` default (API serves JSON/redirects, not HTML).
+- The SPA itself loads **no external CDN scripts, stylesheets, or web fonts**, so no external network permissions are needed for static assets (only the API origin, plus Google avatar image URLs if Google returns one).
 
 ---
 
 ## 12. Production Environment Setup Checklist
 
-Run through this in order before the first production deploy.
-
-- [ ] MongoDB Atlas cluster created; database user with strong password.
-- [ ] Atlas **Network Access** allows your backend (or is restricted to known egress IPs).
-- [ ] Google OAuth client created (Web application) with **Publish status: In production**.
-- [ ] Google **Authorized JavaScript Origins** include the Vercel URL.
-- [ ] Google **Authorized Redirect URIs** include the Render callback URL.
-- [ ] Render web service created (Blueprint or manual) with build/start commands correct.
-- [ ] Render env vars set: `MONGO_URL`, `JWT_SECRET`, `GOOGLE_CLIENT_ID`,
-      `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL`, `CLIENT_URL`.
-- [ ] Render health check set to `/health`; service shows **Live**.
-- [ ] Vercel project created with root directory `frontend`.
-- [ ] Vercel env var `REACT_APP_API_URL` set to the Render URL; frontend deployed.
-- [ ] Smoke-test signup/login/Google login end-to-end (see next section).
+- [ ] MongoDB Atlas cluster created; DB user can read/write and create indexes on `glassing_optimizer`.
+- [ ] Atlas **Network Access** allows backend egress (or `0.0.0.0/0`).
+- [ ] Google OAuth client created (**Web application**); consent screen **Published** (or test users added).
+- [ ] Google **Authorized JavaScript Origins** includes SPA origin.
+- [ ] Google **Authorized Redirect URIs** includes exact backend `.../auth/google/callback`.
+- [ ] Backend env vars set: `MONGO_URL`, `JWT_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL`, `CLIENT_URL`, `NODE_ENV=production`.
+- [ ] Backend health check `/health` returns 200.
+- [ ] Frontend env `REACT_APP_API_URL` set to API origin (no `/api` suffix) and **rebuilt**.
+- [ ] Frontend host serves `index.html` for `/oauth-success` (SPA fallback).
+- [ ] Smoke-test email signup/login, Google login, logout, and optimization.
 
 ---
 
 ## 13. Deployment Verification Checklist
 
-### Backend (Render)
+### Backend
 
-- [ ] `https://<backend>.onrender.com/health` returns `200 {"status":"ok"}`.
-- [ ] Server log shows `MongoDB Connected and Indexes Verified` (no Mongo errors).
-- [ ] `POST /auth/login` with valid credentials returns `{ token, user }`.
-- [ ] `GET /auth/google` redirects (302) to `accounts.google.com`.
-- [ ] Completing Google consent redirects to
-      `https://glazing-clip-optimizer.vercel.app/oauth-success?token=...&user=...`
-      (not to `localhost`).
-- [ ] Logs contain no `FATAL ERROR` lines after boot.
+- [ ] `GET https://<backend>/health` → `200 {"status":"ok"}`.
+- [ ] `POST /auth/login` with valid credentials → `200 { token, user }` (`user` has `id`, `name`, `email`, `role`, `avatar` — no `password`).
+- [ ] `GET https://<backend>/auth/google` **without** `?challenge=` → `400` JSON `{ "error": "A valid PKCE challenge is required. Start Google sign-in from the login page." }` (expected — proves fail-closed challenge enforcement).
+- [ ] From the SPA clicking **Continue with Google** navigates to Google and returns to `https://<frontend>/oauth-success?code=<43-char-code>` (a short-lived **one-time code**, **never** `?token=`).
+- [ ] After exchange completes, URL bar is `/` with no query string and `sessionStorage` has no `gco_pkce_verifier`.
+- [ ] Clicking **Sign Out** clears local storage and the previous Bearer JWT immediately returns `401` from `GET /auth/me`.
+- [ ] On MongoDB Atlas, `oauth_states` and `oauth_codes` exist with TTL indexes on `expiresAt`.
 
-### Frontend (Vercel)
+### Frontend & Integration
 
-- [ ] `https://glazing-clip-optimizer.vercel.app` loads and shows the login page.
-- [ ] Email/password registration and login work.
-- [ ] "Continue with Google" completes the OAuth flow and lands the user back in the app.
-- [ ] The user's avatar renders in the navbar/profile when signing in via Google.
-- [ ] Refresh still keeps the user logged in (token persisted).
-
-### Integration
-
-- [ ] An authenticated user can create a project and run an optimization.
-- [ ] An admin can view `/admin/users` and change roles.
-- [ ] CORS: the browser console shows no `No 'Access-Control-Allow-Origin'` errors.
-- [ ] Mixed-content: the page is fully served over HTTPS (no insecure requests).
+- [ ] SPA loads at production origin with zero CORS errors and **no external requests** to `cdn.jsdelivr.net` or `fonts.googleapis.com`.
+- [ ] Preview Plan does not create a `projects` document; Calculate & Save creates one with `unit: "in"`.
+- [ ] Blueprint bars show trim/kerf hatches and conservation totals; printing (browser Print dialog / Save as PDF) hides navigation and keeps summary + legend.
+- [ ] Old saved projects (legacy feet-based or corrupted legacy records) open without `NaN` or crashes.
+- [ ] Non-admin gets `403` on `/admin/*`; role changes by an admin apply immediately on next API request.
 
 ---
 
 ## 14. Security Best Practices
 
-- **JWT_SECRET** — use a long, random value (e.g., `openssl rand -hex 64`). Never reuse
-  the development secret in production. Rotate it (and re-deploy) if it ever leaks.
-- **Never commit secrets.** `backend/.env` and `frontend/.env` are gitignored. Only
-  placeholders live in `.env.example`. If a secret is committed, revoke/rotate it.
-- **HTTPS everywhere** — both platforms enforce it. Do not weaken the OAuth callback
-  URIs to `http://`.
-- **OAuth token in URL** — after Google login, the JWT appears as a query parameter
-  (`/oauth-success?token=...`). This is inherent to the stateless flow; the
-  `oauth-success` page stores it and immediately navigates away. Consider
-  `history.replaceState` on that page to strip the token from the URL bar
-  (see `frontend/src/pages/OAuthSuccess.js`).
-- **Rate limiting** — `authLimiter` already caps login/register attempts (20 / 15 min).
-  Do not remove it.
-- **Security headers** — `helmet` is applied (`X-Content-Type-Options`, `X-Frame-Options`,
-  `Referrer-Policy`, COOP/COEP, etc.). Keep it enabled.
-- **MongoDB least privilege** — give the app user only read/write on the databases it
-  needs, not cluster admin.
-- **Atlas network access** — restrict to your backend's egress IPs when possible instead
-  of `0.0.0.0/0` (Render static/free instances: check Render docs for dedicated egress
-  options).
-- **First-user-is-admin** — by design, the first registered user becomes `admin`. On a
-  fresh production database, register your admin account first, then use it to promote
-  other users. Do not leave the register endpoint open for automated abuse (rate limit
-  handles this).
-- **Dependencies** — run `npm audit` periodically in `backend/` and `frontend/` and update
-  accordingly.
+- **JWT_SECRET** — use at least 32 random bytes (`openssl rand -hex 32` or `64`). Rotating `JWT_SECRET` invalidates all existing JWTs immediately.
+- **Never commit secrets** — `backend/.env` and `frontend/.env` are gitignored; never paste real `.env` values into tickets or logs.
+- **OAuth design (do not regress):**
+  - JWT is **never** placed in redirect URLs. Only a random 32-byte opaque one-time `code` appears briefly in `?code=`, and the SPA strips it via `history.replaceState` before exchanging it.
+  - One-time code TTL is **60 seconds**; state record TTL is **10 minutes**. Both are consumed atomically via `findOneAndDelete` and also filtered by `expiresAt: { $gt: now }`, so expired entries are rejected immediately even before MongoDB's TTL monitor sweeps them.
+  - Only SHA-256 hashes of `state` and one-time `code` are stored in MongoDB (`stateHash`, `codeHash`). The state cookie is `HttpOnly`, `SameSite=Lax`, `Secure` (in production), host-only (no `Domain`).
+  - Client PKCE verifier never appears in any URL — only `challenge = base64url(SHA256(verifier))` goes in `GET /auth/google?challenge=...`, and `codeVerifier` is sent in the POST body of `/auth/oauth/exchange`.
+  - Exchange failure responses do not consume a code when the verifier is wrong (`codeChallenge` is part of the `findOneAndDelete` filter), preventing cross-site code-burning attacks.
+- **Logout scope:** `POST /auth/logout` revokes **all** active tokens for that user (`tokenVersion` increment). JWTs in `localStorage` remain XSS-sensitive — keep third-party scripts out of the SPA shell (external Bootstrap CDN script was removed deliberately; do not re-add third-party scripts).
+- **Rate limiting** — `authLimiter` (20 requests / 15 min per IP) applies to `/auth/register`, `/auth/login`, `/auth/google`, and `/auth/oauth/exchange`. `app.set("trust proxy", 1)` ensures per-IP limits see the real client IP behind one reverse-proxy hop.
+- **MongoDB least privilege & network rules** — restrict Atlas IP access where possible.
 
 ---
 
 ## 15. Troubleshooting Guide
 
-| Symptom                                                                  | Likely cause & fix                                                                                                                              |
-| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Server exits immediately with `FATAL ERROR: JWT_SECRET / MONGO_URL / GOOGLE_* not defined` | Missing env var on Render. Add it in **Environment** and redeploy.                                                                          |
-| Server exits immediately with `FATAL ERROR: CLIENT_URL must be set ... in production` | `CLIENT_URL` not set. Set it to the Vercel frontend URL.                                                                                  |
-| `GET /auth/google` returns an error/`redirect_uri_mismatch`              | `GOOGLE_CALLBACK_URL` does not match a registered **Authorized Redirect URI** in Google. Make them identical (scheme, host, port, path).   |
-| Google consent says app is in "Testing mode"                             | Publish the OAuth app in Google Cloud Console (OAuth consent screen → **Publish**).                                                        |
-| `error: google_auth_failed` redirect on login                            | Callback errored (wrong URI, wrong client id/secret, or a server-side JWT failure). Check Render logs.                                      |
-| Browser console `No 'Access-Control-Allow-Origin' header`                | Request origin not in the CORS allow-list. Verify `CLIENT_URL` and the hard-coded Vercel origin match the exact browser origin.             |
-| Frontend calls `http://localhost:5000` in production                     | `REACT_APP_API_URL` not set (or stale). Set it on Vercel and **redeploy** — the value is baked at build time.                               |
-| Mongo error `querySrv ENOTFOUND` or auth fails                           | Wrong `MONGO_URL` (cluster/user/password), or Atlas **Network Access** does not allow this IP. Check `Network Access → IP Access List`.     |
-| First request after idle takes 30–60 s                                   | Render free tier cold start. Expected. Upgrade to a paid plan if unacceptable.                                                               |
-| OAuth redirects to `localhost:3000` instead of production                | `CLIENT_URL` missing (server fell back to the localhost default). Set `CLIENT_URL` in production env and redeploy.                           |
-| `Invalid token` (401) on API calls                                       | JWT expired (7 days) or `JWT_SECRET` changed. Log in again. If `JWT_SECRET` was changed, all users must re-login.                            |
-| Cannot see admin routes                                                   | Your user's `role` is not `admin`. Promote via an existing admin: `PATCH /admin/users/:id/role` with body `{ "role": "admin" }`.            |
-| `.env` changes have no effect                                            | Env vars on Render are set in the dashboard; `.env` is local-only. For Vercel, env changes require a **new build**.                         |
-| Helmet/headers look different than local                                 | `helmet` runs in both; `hsts: false` is intentional because the platforms terminate TLS.                                                     |
+| Symptom | Likely cause & fix |
+| --- | --- |
+| `FATAL ERROR: Missing required environment variables: ...` | One of `JWT_SECRET`, `MONGO_URL` (or `CLIENT_URL` in prod) missing on backend host. Add and redeploy. |
+| `GET /auth/google` returns **400** `"A valid PKCE challenge is required..."` | Direct link/bookmark to `/auth/google` without `?challenge=`. Start Google sign-in from the Login/Signup button. |
+| `GET /auth/google` returns **503** `"Google OAuth is not configured on this server"` | `createApp` running (e.g., Vercel serverless import) without `GOOGLE_CLIENT_ID`/`SECRET`/`GOOGLE_CALLBACK_URL`. Set them in Vercel env and redeploy. |
+| Google `redirect_uri_mismatch` | `GOOGLE_CALLBACK_URL` is not byte-identical to an Authorized Redirect URI in Google Cloud Console (scheme, host, port, `/auth/google/callback`, no trailing slash). |
+| Redirect to `/login?error=google_auth_failed` | Generic OAuth failure (see backend logs — only `err.name` is logged, never tokens/codes). Common causes: missing/mismatched `gco_oauth_state` cookie (expired >10 min, third-party/cookie blocking, or user started login in **two tabs** so the second overwrote the first cookie), expired/used state, Google token exchange `invalid_client`, or DB error creating state/code/user. |
+| Callback succeeds but `/oauth-success` lands on `/login?error=google_auth_failed` | Code older than **60 seconds**, already redeemed, redeemed with wrong/missing verifier (`sessionStorage` cleared, or opened link in a **different browser/tab**), or `REACT_APP_API_URL` wrong so exchange POST hit the wrong host. |
+| `/oauth-success?code=...` shows 404 on static host | SPA fallback missing. Configure SPA host to serve `index.html` for client routes. |
+| 401 `{ "error": "Session expired or revoked" }` | User logged out (`tokenVersion` incremented), or legacy token issued before a logout. Sign in again. |
+| 401 `{ "error": "Invalid token" }` / `{"error":"Unauthorized"}` | Expired JWT (7 days), `JWT_SECRET` changed, deleted user, or missing `Authorization: Bearer` header. Sign in again. |
+| Browser console CORS error on API calls | Origin is not in `DEFAULT_ALLOWED_ORIGINS` or equal to `CLIENT_URL` (must match exact scheme + host + port, no trailing slash). |
+| Frontend calls `http://localhost:5000` in production | `REACT_APP_API_URL` unset at build time (default is `http://localhost:5000`). Set on Vercel and **rebuild**. |
+| Backend cannot start / connection times out to Mongo | Wrong `MONGO_URL`, Atlas DB user password wrong, or Atlas Network Access blocks host IP. |
+| Cookie `gco_oauth_state` rejected on HTTP | `NODE_ENV=production` sets `Secure`, so browsers refuse to send it over `http://` (except special localhost handling). Use HTTPS or `NODE_ENV=development` locally. |
+| Non-admin blocked from admin routes after promotion | Hard refresh / re-login not strictly required for API (role checked live in DB per request), but UI `user` object in `localStorage` still holds old `role` until next `login()`. Re-login or refresh page to update context if role comes from context. |
 
 ---
 
 ## 16. Rollback Procedure
 
-If a deploy breaks production, roll back quickly rather than debugging live.
+Before deployment, commit and verify all required source files in the deployment revision. In particular, `backend/lib/`, `backend/test/`, `frontend/src/utils/`, and `scripts/` must be included in the deployment revision; Git-based deployments omit untracked files. Inspect the actual deployment revision and provider build logs before promotion. Deploy compatible backend and frontend revisions together, verify login and project creation on the new pair, and retain both previous revisions for coordinated rollback. Confirm the selected per-job saw convention with the workshop.
+
+The workshop reports that narrow-tail cutting depends on the job. The optimizer defaults to conservative packing that excludes this cut. `allowNarrowTailCut: true` is an explicit per-job opt-in only when the saw can extend beyond the stock end without shortening the piece. The interface exposes this per-job opt-in. Heuristic searches may fail to find a feasible packing or optimum.
 
 ### Frontend (Vercel)
 
-1. Open the project → **Deployments**.
-2. Find the last **known-good** deployment.
-3. Click the **⋮ (more) menu → Promote to Production** (or **Redeploy** the old one).
-4. Vercel instantly serves the previous static build. No env var re-entry needed for
-   the same commit.
+Use **Deployments → ⋮ → Promote to Production** on the last known-good deployment.
 
-### Backend (Render)
+### Backend (Render / Vercel)
 
-1. Open the service → **Events** tab.
-2. Locate the last successful deploy (green).
-3. Click the **⋯ (more) → Rollback to this deploy**. Render restarts the service from
-   that snapshot's build.
+Use Render **Events → Rollback** or Vercel previous deployment promotion.
+
+> **Breaking-change caution when rolling back:**
+> The current frontend **requires** `POST /auth/oauth/exchange` and `GET /auth/google?challenge=...`,
+> and expects `/oauth-success?code=...` (not `?token=...&user=...`). Rolling back the backend to an
+> older build that issues `?token=` JWTs **will break Google login for the current frontend** and
+> re-expose JWTs in URLs. **Roll back frontend and backend together** (or roll forward a hotfix instead).
+> Rolling back frontend alone to an older build that calls `GET /auth/google` without `challenge` will get `400`.
 
 ### Database
 
-- MongoDB Atlas supports **Continuous Cloud Backup** (paid plans) — restore to a point
-  in time from the Atlas dashboard if a bad migration corrupted data.
-- For free tier, schedule periodic `mongodump`/`mongorestore` backups, or use
-  `backend/verify_db.js` to sanity-check data after deploy.
-
-### General rules
-
-- **Always** test the exact env var set on a staging/service before promoting.
-- If the app boots but misbehaves (e.g., wrong `CLIENT_URL`), the fail-fast guards in
-  `server.js` are your friend — they force a visible failure instead of silent breakage.
-- After any rollback, update Google OAuth **Authorized Redirect URIs** if the backend URL
-  changed, then redeploy.
+- New TTL collections (`oauth_states`, `oauth_codes`) and `tokenVersion` fields are additive and backwards-compatible with older code that ignores unknown collections/fields.
+- Never delete `users` or `projects` during rollback. For `projects`, old documents were never rewritten by the new code (legacy docs remain intact).
 
 ---
 
-© Glazing Clip Optimizer — internal operations documentation.
+© Glazing Clip Optimizer — operations documentation.

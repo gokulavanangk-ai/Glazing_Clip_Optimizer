@@ -6,6 +6,7 @@ import PasswordInput from "../comp/PasswordInput";
 import GoogleIcon from "../comp/GoogleIcon";
 
 import { API } from "../config";
+import { startGoogleOAuth } from "../utils/pkce";
 
 export default function Login() {
   const navigate = useNavigate();
@@ -20,6 +21,19 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [error, setError]       = useState("");
   const [loading, setLoading]   = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+
+  const handleGoogle = async () => {
+    if (googleLoading) return;
+    setError("");
+    setGoogleLoading(true);
+    try {
+      await startGoogleOAuth(API);
+    } catch (err) {
+      setError(err?.message || "Could not start Google sign-in. Please try again.");
+      setGoogleLoading(false);
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -63,7 +77,7 @@ export default function Login() {
 
         {!error && oauthError && (
           <div className="alert alert-danger" role="alert">
-            <span>⚠</span> Google sign-in failed. Please try again or use your email and password.
+            <span>⚠</span> Google sign-in failed. If you already have an account, sign in with your email and password; Google sign-in requires authenticated account linking, which is not yet available.
           </div>
         )}
 
@@ -115,14 +129,25 @@ export default function Login() {
           <span>or</span>
         </div>
 
-        <a
-          href={`${API}/auth/google`}
+        <button
+          type="button"
           className="btn btn-outline w-full"
           style={{ height: 44 }}
+          onClick={handleGoogle}
+          disabled={googleLoading}
         >
-          <GoogleIcon />
-          Continue with Google
-        </a>
+          {googleLoading ? (
+            <>
+              <span className="btn-spinner" />
+              Redirecting to Google…
+            </>
+          ) : (
+            <>
+              <GoogleIcon />
+              Continue with Google
+            </>
+          )}
+        </button>
 
         <p className="auth-footer">
           Don't have an account?{" "}

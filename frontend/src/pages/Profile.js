@@ -6,24 +6,30 @@ import { API } from "../config";
 
 export default function Profile() {
   const { user, authHeader, isAdmin } = useAuth();
-  const [stats, setStats] = useState({ count: 0, totalWaste: "0.00" });
+  const [stats, setStats] = useState({ count: 0, totalWaste: "0.00", totalWasteUnit: "ft" });
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     axios
       .get(`${API}/projects/stats`, { headers: authHeader })
       .then((res) => {
-        setStats({ count: res.data.count, totalWaste: res.data.totalWaste });
+        setStats({
+          count: Number.isFinite(Number(res.data?.count)) ? Number(res.data.count) : 0,
+          totalWaste: Number.isFinite(Number(res.data?.totalWaste)) ? String(res.data.totalWaste) : "0.00",
+          totalWasteUnit: res.data?.totalWasteUnit || "ft",
+        });
       })
       .catch(() => {})
       .finally(() => setLoading(false));
   }, [authHeader]);
 
-  const joinedDate = user?.createdAt
-    ? new Date(user.createdAt).toLocaleDateString("en-US", {
-        month: "long", day: "numeric", year: "numeric",
-      })
-    : "—";
+  const joinedDate = (() => {
+    if (!user?.createdAt) return "—";
+    const d = new Date(user.createdAt);
+    return Number.isNaN(d.getTime())
+      ? "—"
+      : d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+  })();
 
   // Get initials for avatar
   const initials = (user?.name || "U")
@@ -121,8 +127,10 @@ export default function Profile() {
                     <div className="stat-label">Projects Saved</div>
                   </div>
                   <div className="stat-card">
-                    <div className="stat-value stat-warning">{stats.totalWaste} ft</div>
-                    <div className="stat-label">Total Waste</div>
+                    <div className="stat-value stat-warning">
+                      {stats.totalWaste} {stats.totalWasteUnit}
+                    </div>
+                    <div className="stat-label">Total Loss (inch jobs in ft)</div>
                   </div>
                 </div>
               )}

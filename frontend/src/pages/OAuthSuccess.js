@@ -1,46 +1,51 @@
 import { useEffect, useRef } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
+import axios from "axios";
 import { useAuth } from "../context/AuthContext";
+import { API } from "../config";
+import { PKCE_VERIFIER_STORAGE_KEY, BASE64URL_43 } from "../utils/pkce";
 
 export default function OAuthSuccess() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const { login, token, ready } = useAuth();
+  const { login } = useAuth();
   const processed = useRef(false);
 
-  // Validate the callback payload and store credentials via AuthContext.
-  // Runs exactly once. Navigation is deferred to the effect below, which only
-  // fires after `ready && token` are committed into context state — this
-  // removes the race between the auth state update and router navigation.
   useEffect(() => {
     if (processed.current) return;
     processed.current = true;
 
-    const tokenParam = searchParams.get("token");
-    const userRaw = searchParams.get("user");
+    const code = new URLSearchParams(window.location.search).get("code");
+    let codeVerifier = null;
+    try {
+      codeVerifier = window.sessionStorage.getItem(PKCE_VERIFIER_STORAGE_KEY);
+      window.sessionStorage.removeItem(PKCE_VERIFIER_STORAGE_KEY);
+    } catch {
+      codeVerifier = null;
+    }
 
-    if (!tokenParam || !userRaw) {
+    if (window.history && window.history.replaceState) {
+      window.history.replaceState({}, document.title, "/oauth-success");
+    }
+
+    if (!code || !BASE64URL_43.test(code) || !codeVerifier || !BASE64URL_43.test(codeVerifier)) {
       navigate("/login?error=google_auth_failed", { replace: true });
       return;
     }
 
-    try {
-      const user = JSON.parse(decodeURIComponent(userRaw));
-      if (!user || !user.id) throw new Error("Invalid user payload");
-      login(tokenParam, user);
-    } catch {
-      navigate("/login?error=google_auth_failed", { replace: true });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams, login, navigate]);
-
-  // Navigate to the authenticated home page only after the token has been
-  // committed to context, so ProtectedRoute renders immediately with a user.
-  useEffect(() => {
-    if (processed.current && ready && token) {
-      navigate("/", { replace: true });
-    }
-  }, [processed, ready, token, navigate]);
+    axios
+      .post(`${API}/auth/oauth/exchange`, { code, codeVerifier })
+      .then((res) => {
+        const { token: jwtToken, user } = res.data || {};
+        if (!jwtToken || !user || !user.id) {
+          throw new Error("Invalid exchange response");
+        }
+        login(jwtToken, user);
+        navigate("/", { replace: true });
+      })
+      .catch(() => {
+        navigate("/login?error=google_auth_failed", { replace: true });
+      });
+  }, [login, navigate]);
 
   return (
     <div className="auth-page">
@@ -48,6 +53,8 @@ export default function OAuthSuccess() {
         <div
           className="btn-spinner"
           style={{ width: 28, height: 28, borderWidth: 3 }}
+          role="status"
+          aria-label="Completing sign in"
         />
         <p className="auth-sub" style={{ marginTop: "var(--space-4)" }}>
           Completing sign in…

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import axios from "axios";
 import { useAuth } from "./context/AuthContext";
 import { API } from "./config";
+import Grainient from "./comp/Grainient";
 import {
   SIXTEENTHS_OPTIONS,
   KERF_PRESETS,
@@ -28,6 +29,8 @@ function Optimizer() {
   const [projects, setProjects] = useState([]);
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
+  const [staleNotice, setStaleNotice] = useState("");
+  const inputRevision = useRef(0);
   const [loading, setLoading] = useState(false);
   const [previewMode, setPreviewMode] = useState(false);
   const [search, setSearch] = useState("");
@@ -71,14 +74,22 @@ function Optimizer() {
     return () => clearTimeout(timer);
   }, [search, authHeader, fetchProjects]);
 
-  const addRow = () =>
+  const markChanged = () => {
+    inputRevision.current += 1;
+    if (result) setStaleNotice("Your measurements changed. Calculate again to see an updated plan.");
+    setResult(null);
+  };
+
+  const addRow = () => {
+    markChanged();
     setRows([
       ...rows,
       { id: generateId(), wholeInches: "", fractionSixteenths: "0", quantity: "1" },
     ]);
+  };
 
   const removeRow = (i) => {
-    if (rows.length > 1) setRows(rows.filter((_, idx) => idx !== i));
+    if (rows.length > 1) { markChanged(); setRows(rows.filter((_, idx) => idx !== i)); }
   };
 
   const handleChange = (index, field, value) => {
@@ -91,6 +102,8 @@ function Optimizer() {
 
   const runOptimize = async (previewOnly) => {
     setError("");
+    setStaleNotice("");
+    const requestRevision = inputRevision.current;
     setLoading(true);
     setPreviewMode(previewOnly);
 
@@ -112,7 +125,11 @@ function Optimizer() {
       };
 
       const res = await axios.post(`${API}/optimize`, payload, { headers: authHeader });
-      setResult(res.data);
+      if (requestRevision === inputRevision.current) {
+        setResult(res.data);
+      } else {
+        setStaleNotice(previewOnly ? "Your measurements changed while the plan was being calculated. Calculate again for the latest measurements." : "The previous measurements were saved. Calculate again for your latest measurements.");
+      }
       if (!previewOnly) {
         fetchProjects();
       }
@@ -123,6 +140,15 @@ function Optimizer() {
       setLoading(false);
     }
   };
+
+  const groupedPatterns = new Map();
+  for (const rod of result?.rods || []) {
+    const pieces = rod.piecesLabel || rod.pieces || [];
+    const key = JSON.stringify([pieces, rod.offcutLabel, rod.reusable]);
+    const group = groupedPatterns.get(key) || { pieces, offcut: rod.offcutLabel, reusable: rod.reusable, count: 0 };
+    group.count += 1;
+    groupedPatterns.set(key, group);
+  }
 
   const pctNum = result ? Number(result.wastePercentage) : 0;
   const wPctClass = !Number.isFinite(pctNum)
@@ -142,11 +168,16 @@ function Optimizer() {
 
   return (
     <main className="gco-page">
-      <header className="page-hero">
+      <header className="page-hero optimizer-hero">
+        <div className="optimizer-hero-background" aria-hidden="true">
+          <Grainient colors={["#120f17", "#2a0f0a", "#9a3412", "#f97316", "#fed7aa"]} speed={0.35} grainAmount={0.09} />
+        </div>
+        <div className="optimizer-hero-content">
         <h1>
           Glazing Clip <span className="gradient-text">Optimizer</span>
         </h1>
         <p>Enter tape measurements in inches &amp; 1/16" fractions to generate a cutting plan.</p>
+        </div>
       </header>
 
       {error && (
@@ -157,7 +188,7 @@ function Optimizer() {
 
       <div className="two-col">
         {/* ── LEFT — Input ── */}
-        <section className="card" aria-label="Project Input">
+        <section className="card" aria-label="Project Input" onChange={markChanged}>
           <div className="card-header-bar">
             <div className="card-icon card-icon-primary">📋</div>
             <div>
@@ -191,7 +222,7 @@ function Optimizer() {
             >
               <div>
                 <label className="field-label" htmlFor="stock-length">
-                  Stock Length (in)
+                  Full bar length (in)
                 </label>
                 <input
                   id="stock-length"
@@ -207,7 +238,7 @@ function Optimizer() {
 
               <div>
                 <label className="field-label" htmlFor="kerf-select">
-                  Saw Kerf (in)
+                  Blade cutting width (in)
                 </label>
                 <select
                   id="kerf-select"
@@ -222,6 +253,7 @@ function Optimizer() {
                   ))}
                   <option value="custom">Custom…</option>
                 </select>
+                <span className="text-xs text-muted">Width of material removed by each saw cut.</span>
                 {kerfPreset === "custom" && (
                   <input
                     type="text"
@@ -247,12 +279,12 @@ function Optimizer() {
                   value={endTrimInches}
                   onChange={(e) => setEndTrimInches(e.target.value)}
                 />
-                <span className="text-xs text-muted">Once per bar (incl. trim kerf)</span>
+                <span className="text-xs text-muted">Extra length removed once from each bar, including the trim cut.</span>
               </div>
 
               <div>
                 <label className="field-label" htmlFor="reusable-offcut">
-                  Reusable ≥ (in)
+                  Keep offcuts at least (in)
                 </label>
                 <input
                   id="reusable-offcut"
@@ -262,7 +294,7 @@ function Optimizer() {
                   value={minReusableOffcut}
                   onChange={(e) => setMinReusableOffcut(e.target.value)}
                 />
-                <span className="text-xs text-muted">Optional threshold</span>
+                <span className="text-xs text-muted">Smaller offcuts count as scrap. Use 0 if none are reusable.</span>
               </div>
             </div>
 
@@ -271,7 +303,7 @@ function Optimizer() {
                 <input id="allow-narrow-tail" type="checkbox" checked={allowNarrowTailCut} onChange={(e) => setAllowNarrowTailCut(e.target.checked)} />{" "}
                 Allow narrow-tail cuts
               </label>
-              {allowNarrowTailCut && <p className="text-xs text-muted">Only enable when your workshop can position the saw beyond the stock end while preserving the required piece length.</p>}
+              {allowNarrowTailCut && <p className="text-xs text-muted">Only turn this on if your saw can cut beyond the end of the bar without shortening the piece.</p>}
             </div>
 
             <div>
@@ -288,7 +320,7 @@ function Optimizer() {
                       <th>#</th>
                       <th>Inches</th>
                       <th>Fraction</th>
-                      <th>Qty</th>
+                      <th>Number of pieces</th>
                       <th></th>
                     </tr>
                   </thead>
@@ -359,7 +391,7 @@ function Optimizer() {
                             title="Remove row"
                             aria-label={`Remove row ${index + 1}`}
                           >
-                            ×
+                            Remove
                           </button>
                         </td>
                       </tr>
@@ -423,12 +455,13 @@ function Optimizer() {
             </div>
           </div>
           <div className="card-body">
+            {staleNotice && <div className="alert alert-warning" role="status">{staleNotice}</div>}
             {result ? (
               <>
                 <div className="stat-grid">
                   <div className="stat-card">
                     <div className="stat-value stat-primary">{result.totalRods}</div>
-                    <div className="stat-label">Stock Bars ({result.stockLengthLabel})</div>
+                    <div className="stat-label">Bars required ({result.stockLengthLabel})</div>
                   </div>
                   <div className="stat-card">
                     <div className={`stat-value ${wPctClass}`}>{result.totalLossLabel}</div>
@@ -449,7 +482,7 @@ function Optimizer() {
                   }}
                 >
                   <div>
-                    <strong>Total loss (kerf + trim + scrap):</strong> {result.totalLossLabel} — kerf{" "}
+                    <strong>Total loss (blade + trim + scrap):</strong> {result.totalLossLabel} — kerf{" "}
                     {result.totalKerfLabel} · trim {result.totalTrimLabel} · scrap offcut {result.totalScrapLabel}
                   </div>
                   <div>
@@ -465,13 +498,13 @@ function Optimizer() {
                     {result.stockLengthLabel}
                   </div>
                   <div style={{ marginTop: 6, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-                    <strong>Solver:</strong>
+                    <strong>Plan status:</strong>
                     <span className={`badge ${solverBadgeClass(result.solver)}`}>
                       {result.solver?.isOptimal
                         ? "Proven optimal"
                         : result.solver?.provenScope === "bar_count_only" || result.solver?.barCountProven
-                        ? "Min bars proven"
-                        : "Heuristic"}
+                        ? "Fewest bars confirmed"
+                        : "Best plan found"}
                     </span>
                     <span>{result.solver?.label}</span>
                     {Number.isFinite(result.solver?.barCountLowerBound) && (
@@ -511,6 +544,19 @@ function Optimizer() {
                 >
                   Cutting Details
                 </h3>
+                {[...groupedPatterns.values()].some((group) => group.count > 1) && (
+                  <div className="pattern-summary" aria-label="Repeated cutting patterns">
+                    <h4>Repeated cutting patterns</h4>
+                    {[...groupedPatterns.entries()].map(([key, group]) => (
+                      <div className="pattern-summary-row" key={key}>
+                        <strong>{group.count} {group.count === 1 ? "bar" : "bars"}</strong>
+                        <span>{group.pieces.join(" + ")}</span>
+                        <span>{group.reusable ? "Reusable" : "Scrap"} offcut: {group.offcut}</span>
+                      </div>
+                    ))}
+                    <p>Individual bars are listed below.</p>
+                  </div>
+                )}
                 <div className="cut-list" role="list">
                   {result.rods?.map((rod) => (
                     <div className="cut-row" key={rod.rodNumber} role="listitem">
@@ -534,9 +580,9 @@ function Optimizer() {
                             ? "has-waste"
                             : "no-waste"
                         }`}
-                        title={rod.reusable ? "Reusable offcut" : "Offcut"}
+                        title={rod.reusable ? "Reusable offcut" : "Scrap offcut"}
                       >
-                        {rod.reusable ? "♻ " : "↩ "}
+                        {rod.reusable ? "Reusable: " : "Scrap: "}
                         {rod.offcutLabel || `${rod.waste}"`}
                       </span>
                     </div>

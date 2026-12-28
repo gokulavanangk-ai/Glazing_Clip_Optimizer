@@ -351,9 +351,9 @@ describe("Optimizer page: exact inputs, provenance and conservation", () => {
     await screen.findByRole("heading", { name: /glazing clip optimizer/i });
 
     fireEvent.change(screen.getByLabelText(/site name/i), { target: { value: "Block A" } });
-    fireEvent.change(screen.getByLabelText(/stock length \(in\)/i), { target: { value: "144" } });
+    fireEvent.change(screen.getByLabelText(/full bar length \(in\)/i), { target: { value: "144" } });
     fireEvent.change(screen.getByLabelText(/end trim \(in\)/i), { target: { value: "1/2" } });
-    fireEvent.change(screen.getByLabelText(/reusable/i), { target: { value: "40" } });
+    fireEvent.change(screen.getByLabelText(/keep offcuts at least/i), { target: { value: "40" } });
     fireEvent.change(screen.getByLabelText("Whole inches row 1"), { target: { value: "143" } });
     fireEvent.change(screen.getByLabelText("Fraction inches row 1"), { target: { value: "7" } });
 
@@ -388,7 +388,7 @@ describe("Optimizer page: exact inputs, provenance and conservation", () => {
     const checkbox = await screen.findByRole("checkbox", {name:/allow narrow-tail cuts/i});
     expect(checkbox).not.toBeChecked();
     fireEvent.click(checkbox);
-    expect(screen.getByText(/position the saw beyond the stock end/i)).toBeInTheDocument();
+    expect(screen.getByText(/saw can cut beyond the end of the bar/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", {name:/preview plan/i}));
     await screen.findByText(/allowed with confirmed saw positioning/i);
     const [, body] = axios.post.mock.calls.find(([url]) => url === `${API}/optimize`);
@@ -413,7 +413,7 @@ describe("Optimizer page: exact inputs, provenance and conservation", () => {
     renderAt("/");
     await screen.findByRole("heading", { name: /glazing clip optimizer/i });
     fireEvent.click(screen.getByRole("button", { name: /preview plan/i }));
-    expect(await screen.findByText("Min bars proven")).toBeInTheDocument();
+    expect(await screen.findByText("Fewest bars confirmed")).toBeInTheDocument();
     expect(screen.getByText(/tie-break objective heuristic/i)).toBeInTheDocument();
   });
 
@@ -424,6 +424,40 @@ describe("Optimizer page: exact inputs, provenance and conservation", () => {
     await screen.findByRole("heading", {name:/glazing clip optimizer/i});
     fireEvent.click(screen.getByRole("button", {name:/preview plan/i}));
     expect(await screen.findByText(/at most 2 fewer bars may be possible/i)).toBeInTheDocument();
+  });
+
+  test("changing inputs clears the old plan and prompts for a fresh calculation", async () => {
+    seedAuth();
+    axios.post.mockResolvedValueOnce({data:{...MODEL_A_PLAN, previewOnly:true}});
+    renderAt("/");
+    fireEvent.click(await screen.findByRole("button", {name:/preview plan/i}));
+    await screen.findByText(/preview results \(not saved\)/i);
+    fireEvent.change(screen.getByLabelText("Whole inches row 1"), {target:{value:"12"}});
+    expect(screen.getByRole("status")).toHaveTextContent(/measurements changed/i);
+    expect(screen.queryByText(/preview results \(not saved\)/i)).not.toBeInTheDocument();
+  });
+
+  test("groups repeated cutting patterns while retaining individual bars", async () => {
+    seedAuth();
+    const rod = MODEL_A_PLAN.rods[1];
+    axios.post.mockResolvedValueOnce({data:{...MODEL_A_PLAN, previewOnly:true, rods:[rod,{...rod,rodNumber:3}]}});
+    renderAt("/");
+    fireEvent.click(await screen.findByRole("button", {name:/preview plan/i}));
+    const group = await screen.findByLabelText(/repeated cutting patterns/i);
+    expect(group).toHaveTextContent("2 bars");
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  });
+
+  test("does not display an obsolete plan when inputs change during calculation", async () => {
+    seedAuth();
+    let resolvePlan;
+    axios.post.mockImplementationOnce(() => new Promise(resolve => { resolvePlan = resolve; }));
+    renderAt("/");
+    fireEvent.click(await screen.findByRole("button", {name:/preview plan/i}));
+    fireEvent.change(screen.getByLabelText("Whole inches row 1"), {target:{value:"12"}});
+    resolvePlan({data:{...MODEL_A_PLAN, previewOnly:true}});
+    expect(await screen.findByText(/changed while the plan was being calculated/i)).toBeInTheDocument();
+    expect(screen.queryByText(/preview results \(not saved\)/i)).not.toBeInTheDocument();
   });
 
   test("shows server 400 validation error message in alert without crashing", async () => {

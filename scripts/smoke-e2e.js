@@ -214,7 +214,7 @@ async function main() {
     fakeTokens.set(accessToken, {
       id: "google-smoke-sub-001",
       displayName: "Smoke Google User",
-      emails: [{ value: "smoke.google@example.test" }],
+      emails: [{ value: "smoke.google@example.test", verified: true }],
       photos: [],
     });
     return cb(null, accessToken, null, { expires_in: 3600 });
@@ -373,6 +373,41 @@ async function main() {
       await waitFor("document.readyState === 'complete'", 15000, "readyState complete for " + url);
     };
 
+    const checkLayouts = async (page) => {
+      for (const width of [320, 375, 390, 768, 1280]) {
+        await cdp.send("Emulation.setDeviceMetricsOverride", { width, height: 850, deviceScaleFactor: 1, mobile: false });
+        await sleep(100);
+        const layout = await evaluate(`(function() {
+          window.scrollTo(0, 0);
+          const nav = document.querySelector('.gco-nav');
+          const main = document.querySelector('main.gco-page');
+          const heading = main && main.querySelector('h1');
+          return { width: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth,
+            navBottom: nav.getBoundingClientRect().bottom, headingTop: heading && heading.getBoundingClientRect().top,
+            inputWidths: Array.from(document.querySelectorAll('.measure-table .gco-input')).map(e => Math.round(e.getBoundingClientRect().width)) };
+        })()`);
+        assert(layout.scroll <= layout.width + 1, `${page} at ${width}px has horizontal overflow: ${JSON.stringify(layout)}`);
+        assert(layout.headingTop !== null && layout.headingTop >= layout.navBottom, `${page} heading overlaps navigation at ${width}px`);
+        if (page === "optimizer") assert(layout.inputWidths.every(w => w >= 44), `measurement inputs too narrow at ${width}px: ${layout.inputWidths}`);
+        if (width <= 768) {
+          await evaluate("document.querySelector('.mobile-toggle').click(); true");
+          await sleep(100);
+          const expanded = await evaluate(`(function() {
+            const toggle = document.querySelector('.mobile-toggle');
+            const nav = document.querySelector('.gco-nav');
+            const main = document.querySelector('main.gco-page');
+            const r = { navBottom: nav.getBoundingClientRect().bottom, headingTop: main.querySelector('h1').getBoundingClientRect().top, scroll: document.documentElement.scrollWidth, width: document.documentElement.clientWidth, expanded: toggle.getAttribute('aria-expanded') };
+            return r;
+          })()`);
+          assert(expanded.expanded === 'true' && expanded.headingTop >= expanded.navBottom && expanded.scroll <= expanded.width + 1, `${page} expanded navigation at ${width}px: ${JSON.stringify(expanded)}`);
+          await evaluate("document.querySelector('.mobile-toggle').click(); true");
+          await sleep(100);
+        }
+      }
+      await cdp.send("Emulation.clearDeviceMetricsOverride");
+      record(`${page} responsive layout`, "320, 375, 390, 768 and 1280px: no page overflow or navigation overlap");
+    };
+
     const setValueJs = (selectorExpr, value) => `
       (function() {
         const el = ${selectorExpr};
@@ -412,12 +447,14 @@ async function main() {
     assert(await evaluate(clickTextJs("Sign In →")), "clicked Sign In button");
     await waitFor("document.querySelector('h1') && document.querySelector('h1').innerText.includes('Optimizer')", 15000, "optimizer loaded after login");
     record("Password login UI flow", "form login stores JWT and renders Optimizer");
+    await checkLayouts("optimizer");
 
     await evaluate(setValueJs("document.getElementById('site-name')", "Smoke Lobby"));
     await evaluate(setValueJs("document.getElementById('stock-length')", "144"));
     await evaluate(setValueJs("document.getElementById('kerf-select')", "1/8"));
     await evaluate(setValueJs("document.getElementById('end-trim')", "1/2"));
     await evaluate(setValueJs("document.getElementById('reusable-offcut')", "40"));
+    await evaluate("document.getElementById('allow-narrow-tail').click(); true");
     await evaluate(setValueJs("document.querySelector('[aria-label=\"Whole inches row 1\"]')", "143"));
     await evaluate(setValueJs("document.querySelector('[aria-label=\"Fraction inches row 1\"]')", "7"));
     await evaluate(setValueJs("document.querySelector('[aria-label=\"Quantity row 1\"]')", "1"));
@@ -432,6 +469,7 @@ async function main() {
 
     assert(await evaluate(clickTextJs("Preview Plan")), "clicked Preview Plan");
     await waitFor("document.body.innerText.includes('Preview Results (Not Saved)')", 15000, "preview results shown");
+    await checkLayouts("optimizer");
     const previewCheck = await evaluate(`(function() {
       const t = document.body.innerText;
       return {
@@ -458,6 +496,7 @@ async function main() {
       a.click(); return true;
     })()`);
     await waitFor("document.querySelectorAll('.blueprint-row').length === 4", 15000, "4 blueprint bars rendered");
+    await checkLayouts("blueprint");
 
     const bpCheck = await evaluate(`(function() {
       const rows = Array.from(document.querySelectorAll('.blueprint-row'));
@@ -508,6 +547,12 @@ async function main() {
     assert(await evaluate(clickTextJs("Print")), "clicked Print button");
     await waitFor("window.__printCalled === true", 5000, "window.print invoked");
     record("Print button handler", "invokes window.print()");
+
+    await evaluate("document.querySelector('a[href=\"/history\"]').click(); true");
+    await waitFor("document.querySelector('main.gco-page h1') && location.pathname === '/history'", 10000, "history page").catch(async (error) => {
+      throw new Error(`${error.message}; page=${JSON.stringify(await evaluate("({url:location.href,text:document.body.innerText.slice(0,500)})"))}; errors=${pageErrors.join(' | ')}`);
+    });
+    await checkLayouts("history");
 
     const browserToken = await evaluate("localStorage.getItem('gco_token')");
     assert(typeof browserToken === "string" && browserToken.length > 20, "JWT present before logout");

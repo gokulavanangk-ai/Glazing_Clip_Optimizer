@@ -47,12 +47,14 @@ function Navbar() {
         <button 
           className="mobile-toggle" 
           onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-          aria-label="Toggle menu"
+          aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
+          aria-expanded={mobileMenuOpen}
+          aria-controls="main-navigation"
         >
           {mobileMenuOpen ? "✕" : "☰"}
         </button>
 
-        <div className={`nav-menu-container ${mobileMenuOpen ? "open" : ""}`}>
+        <div id="main-navigation" className={`nav-menu-container ${mobileMenuOpen ? "open" : ""}`}>
           {/* Nav Links (only when logged in) */}
           {user && (
             <div className="nav-links main-links">

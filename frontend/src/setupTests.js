@@ -4,6 +4,9 @@
 // learn more: https://github.com/testing-library/jest-dom
 import '@testing-library/jest-dom';
 
+// jsdom does not implement canvas/WebGL; exercise the static hero fallback.
+HTMLCanvasElement.prototype.getContext = jest.fn(() => null);
+
 const nodeCrypto = require('crypto');
 const nodeUtil = require('util');
 

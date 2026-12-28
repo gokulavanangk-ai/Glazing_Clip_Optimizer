@@ -1,3 +1,4 @@
+import Icon from "../comp/Icon";
 import { useState, useEffect } from "react";
 import axios from "axios";
 import { useAuth } from "../context/AuthContext";
@@ -66,7 +67,7 @@ export default function Profile() {
 
             <div style={{ marginTop: "var(--space-4)" }}>
               <span className={`badge ${isAdmin ? "badge-primary" : "badge-neutral"}`} style={{ fontSize: 13, padding: "6px 14px" }}>
-                {isAdmin ? "👑 Admin" : "👤 User"}
+                {isAdmin ? "Admin" : "User"}
               </span>
             </div>
           </div>
@@ -78,7 +79,7 @@ export default function Profile() {
           {/* Account Details */}
           <section className="card">
             <div className="card-header-bar">
-              <div className="card-icon card-icon-primary">🪪</div>
+              <div className="card-icon card-icon-primary"><Icon name="user" /></div>
               <div>
                 <h2>Account Details</h2>
                 <p>Your registration information</p>
@@ -111,7 +112,7 @@ export default function Profile() {
           {/* Usage Stats */}
           <section className="card">
             <div className="card-header-bar">
-              <div className="card-icon card-icon-success">📊</div>
+              <div className="card-icon card-icon-success"><Icon name="chart" /></div>
               <div>
                 <h2>Usage Stats</h2>
                 <p>Your project activity summary</p>

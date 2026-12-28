@@ -1,3 +1,4 @@
+import Icon from "./comp/Icon";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { Link } from "react-router-dom";
 import axios from "axios";
@@ -76,7 +77,7 @@ function History() {
 
       <div className="card mb-6" style={{ padding: "var(--space-3) var(--space-5)" }}>
         <div className="search-wrap">
-          <span className="search-icon">🔍</span>
+          <span className="search-icon"><Icon name="search" /></span>
           <input
             type="text"
             className="gco-input search-input"
@@ -101,7 +102,7 @@ function History() {
         </div>
       ) : projects.length === 0 ? (
         <div className="empty-state" style={{ marginTop: "var(--space-10)" }}>
-          <div className="empty-icon">{search ? "🔎" : "📭"}</div>
+          <div className="empty-icon"><Icon name={search ? "search" : "folder"} size={28} /></div>
           <p className="empty-title">{search ? "No matching projects" : "No projects yet"}</p>
           <p className="empty-sub">
             {search
@@ -137,7 +138,7 @@ function History() {
                       <span className="badge badge-warning">Legacy invalid / empty</span>
                     ) : (
                       <>
-                        <span className="badge badge-primary">🔩 {project.totalRods ?? project.rods?.length ?? "—"} Bars</span>
+                        <span className="badge badge-primary"><Icon name="bolt" size={14} /> {project.totalRods ?? project.rods?.length ?? "—"} Bars</span>
                         <span className="badge badge-danger">
                           {isInches
                             ? `↩ ${project.totalLossLabel || `${project.totalLossInches ?? project.totalWaste ?? "—"}"`} loss`
@@ -153,7 +154,7 @@ function History() {
                       className="btn btn-outline btn-sm"
                       style={{ borderRadius: "var(--radius-full)" }}
                     >
-                      📐 Blueprint
+                      <Icon name="ruler" size={16} /> Blueprint
                     </Link>
                   </div>
                 </div>
@@ -217,7 +218,7 @@ function History() {
                               }`}
                             >
                               {isInches
-                                ? `${rod.reusable ? "♻ " : "↩ "}${rod.offcutLabel || `${rod.waste}"`}`
+                                ? `${rod.reusable ? "Reusable: " : "Remaining: "}${rod.offcutLabel || `${rod.waste}"`}`
                                 : `↩ ${rod.waste} ft`}
                             </span>
                             {isInches && (

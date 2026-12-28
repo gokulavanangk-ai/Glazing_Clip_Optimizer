@@ -1,3 +1,4 @@
+import Icon from "../comp/Icon";
 import { useState } from "react";
 import { Link, useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import axios from "axios";
@@ -56,7 +57,7 @@ export default function Login() {
       <div className="auth-box">
         {/* Brand */}
         <div className="auth-brand">
-          <div className="brand-icon">✂</div>
+          <div className="brand-icon"><Icon name="mark" /></div>
           <span className="auth-brand-name">GlazingClip</span>
         </div>
 
@@ -65,19 +66,19 @@ export default function Login() {
 
         {registeredEmail && !error && (
           <div className="alert alert-success" role="status">
-            <span>✅</span> Account created! Sign in with your password.
+            <span><Icon name="check" /></span> Account created! Sign in with your password.
           </div>
         )}
 
         {error && (
           <div className="alert alert-danger" role="alert">
-            <span>⚠</span> {error}
+            <span><Icon name="alert" /></span> {error}
           </div>
         )}
 
         {!error && oauthError && (
           <div className="alert alert-danger" role="alert">
-            <span>⚠</span> Google sign-in failed. If you already have an account, sign in with your email and password; Google sign-in requires authenticated account linking, which is not yet available.
+            <span><Icon name="alert" /></span> Google sign-in failed. If you already have an account, sign in with your email and password; Google sign-in requires authenticated account linking, which is not yet available.
           </div>
         )}
 

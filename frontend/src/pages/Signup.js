@@ -1,3 +1,4 @@
+import Icon from "../comp/Icon";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import axios from "axios";
@@ -61,7 +62,7 @@ export default function Signup() {
       <div className="auth-box">
         {/* Brand */}
         <div className="auth-brand">
-          <div className="brand-icon">✂</div>
+          <div className="brand-icon"><Icon name="mark" /></div>
           <span className="auth-brand-name">GlazingClip</span>
         </div>
 
@@ -70,7 +71,7 @@ export default function Signup() {
 
         {error && (
           <div className="alert alert-danger" role="alert">
-            <span>⚠</span> {error}
+            <span><Icon name="alert" /></span> {error}
           </div>
         )}
 
@@ -125,7 +126,7 @@ export default function Signup() {
           </div>
 
           <p className="auth-note">
-            🔑 First account registered becomes the <strong>admin</strong>.
+            <Icon name="key" size={16} /> First account registered becomes the <strong>admin</strong>.
           </p>
 
           <button

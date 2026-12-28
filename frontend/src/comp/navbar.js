@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import Icon from "./Icon";
 
 function Navbar() {
   const location = useLocation();
@@ -37,7 +38,7 @@ function Navbar() {
       <div className="inner">
         {/* Brand */}
         <Link to="/" className="brand" style={{ textDecoration: "none" }}>
-          <div className="brand-icon">✂</div>
+          <div className="brand-icon"><Icon name="mark" size={22} /></div>
           <span className="brand-name">
             Glazing<span>Clip</span>
           </span>
@@ -51,18 +52,18 @@ function Navbar() {
           aria-expanded={mobileMenuOpen}
           aria-controls="main-navigation"
         >
-          {mobileMenuOpen ? "✕" : "☰"}
+          <Icon name={mobileMenuOpen ? "close" : "menu"} size={22} />
         </button>
 
         <div id="main-navigation" className={`nav-menu-container ${mobileMenuOpen ? "open" : ""}`}>
           {/* Nav Links (only when logged in) */}
           {user && (
             <div className="nav-links main-links">
-              <Link to="/"        className={`nav-link ${isActive("/") ? "active" : ""}`} onClick={() => setMobileMenuOpen(false)}>Optimizer</Link>
-              <Link to="/history" className={`nav-link ${isActive("/history") ? "active" : ""}`} onClick={() => setMobileMenuOpen(false)}>History</Link>
+              <Link to="/"        className={`nav-link ${isActive("/") ? "active" : ""}`} onClick={() => setMobileMenuOpen(false)}><Icon name="grid" size={17} /> Optimizer</Link>
+              <Link to="/history" className={`nav-link ${isActive("/history") ? "active" : ""}`} onClick={() => setMobileMenuOpen(false)}><Icon name="history" size={17} /> History</Link>
               {isAdmin && (
                 <Link to="/admin" className={`nav-link ${isActive("/admin") ? "active" : ""}`} style={{ color: "var(--primary)", fontWeight: 700 }} onClick={() => setMobileMenuOpen(false)}>
-                  👑 Admin
+                  <Icon name="settings" size={17} /> Admin
                 </Link>
               )}
             </div>
@@ -97,21 +98,21 @@ function Navbar() {
                       <div className="nav-drop-name">{user.name}</div>
                       <div className="nav-drop-email">{user.email}</div>
                       <span className={`badge ${isAdmin ? "badge-primary" : "badge-neutral"}`} style={{ fontSize: 11, marginTop: 6 }}>
-                        {isAdmin ? "👑 Admin" : "👤 User"}
+                        {isAdmin ? "Admin" : "User"}
                       </span>
                     </div>
                     <hr style={{ margin: "6px 0", border: "none", borderTop: "1px solid var(--border)" }} />
                     <Link to="/profile" className="nav-drop-item" onClick={() => { setDropOpen(false); setMobileMenuOpen(false); }}>
-                      🪪 My Profile
+                      <Icon name="user" size={17} /> My Profile
                     </Link>
                     {isAdmin && (
                       <Link to="/admin" className="nav-drop-item" onClick={() => { setDropOpen(false); setMobileMenuOpen(false); }}>
-                        ⚙ Admin Panel
+                        <Icon name="settings" size={17} /> Admin Panel
                       </Link>
                     )}
                     <hr style={{ margin: "6px 0", border: "none", borderTop: "1px solid var(--border)" }} />
                     <button className="nav-drop-item nav-drop-logout" onClick={handleLogout}>
-                      ↩ Sign Out
+                      <Icon name="logout" size={17} /> Sign Out
                     </button>
                   </div>
                 )}

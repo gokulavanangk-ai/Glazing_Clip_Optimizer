@@ -1,3 +1,4 @@
+import Icon from "../comp/Icon";
 import { useState, useEffect } from "react";
 import { useParams, Link } from "react-router-dom";
 import axios from "axios";
@@ -49,7 +50,7 @@ export default function Blueprint() {
     return (
       <main className="gco-page">
         <div className="alert alert-danger">
-          <span>⚠</span> {error}
+          <span><Icon name="alert" /></span> {error}
         </div>
         <Link to="/" className="btn btn-outline">
           ← Back to Optimizer
@@ -68,7 +69,7 @@ export default function Blueprint() {
           <p>{project?.siteName || "Untitled project"}</p>
         </header>
         <div className="alert alert-warning" role="alert">
-          <span>⚠</span> This legacy project has no valid cutting plan (empty bars, missing stock length or invalid
+          <span><Icon name="alert" /></span> This legacy project has no valid cutting plan (empty bars, missing stock length or invalid
           waste rate). Original saved data has been preserved without modification.
         </div>
         <Link to="/history" className="btn btn-outline">
@@ -140,7 +141,7 @@ export default function Blueprint() {
               ← Optimizer
             </Link>
             <button className="btn btn-primary btn-sm" onClick={handlePrint}>
-              🖨 Print
+              <Icon name="print" size={16} /> Print
             </button>
           </div>
         </div>
@@ -278,7 +279,7 @@ export default function Blueprint() {
                         aria-label={seg.fullLabel}
                       >
                         <span className="blueprint-seg-label">
-                          {seg.reusable ? "♻ " : ""}
+                          {seg.reusable ? "Reusable " : ""}
                           {seg.shortLabel}
                         </span>
                       </div>
@@ -304,7 +305,7 @@ export default function Blueprint() {
               <div className="blueprint-meta">
                 <span>{usedPct.toFixed(1)}% {isInches ? "used+kerf/trim" : "used"}</span>
                 <span>{offcutPct.toFixed(1)}% offcut</span>
-                {isInches && rod.reusable && <span style={{ color: "var(--success)" }}>♻ reusable</span>}
+                {isInches && rod.reusable && <span style={{ color: "var(--success)" }}>Reusable</span>}
               </div>
             </div>
           );
@@ -314,7 +315,7 @@ export default function Blueprint() {
       {/* Legend */}
       <div className="card mt-6 blueprint-legend">
         <div className="card-header-bar">
-          <div className="card-icon card-icon-accent">🎨</div>
+          <div className="card-icon card-icon-accent"><Icon name="palette" /></div>
           <div>
             <h2>Legend</h2>
             <p>Piece lengths and kerf/trim/offcut segments</p>

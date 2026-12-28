@@ -1,3 +1,4 @@
+import Icon from "../comp/Icon";
 import { useState, useEffect, useCallback } from "react";
 import axios from "axios";
 import { useAuth } from "../context/AuthContext";
@@ -88,7 +89,7 @@ export default function Admin() {
       {/* Flash message */}
       {msg && (
         <div className="alert" style={{ background: "var(--success-soft)", color: "#065f46", border: "1px solid #6ee7b7", marginBottom: "var(--space-5)" }}>
-          ✓ {msg}
+          <Icon name="check" size={16} /> {msg}
         </div>
       )}
 
@@ -122,13 +123,13 @@ export default function Admin() {
           className={`admin-tab ${tab === "users" ? "active" : ""}`}
           onClick={() => setTab("users")}
         >
-          👤 Users ({users.length})
+          <Icon name="user" size={16} /> Users ({users.length})
         </button>
         <button
           className={`admin-tab ${tab === "projects" ? "active" : ""}`}
           onClick={() => setTab("projects")}
         >
-          📁 Projects ({projects.length})
+          <Icon name="folder" size={16} /> Projects ({projects.length})
         </button>
       </div>
 
@@ -162,7 +163,7 @@ export default function Admin() {
                       <td className="admin-td-muted">{u.email}</td>
                       <td>
                         <span className={`badge ${u.role === "admin" ? "badge-primary" : "badge-neutral"}`}>
-                          {u.role === "admin" ? "👑 Admin" : "👤 User"}
+                          {u.role === "admin" ? "Admin" : "User"}
                         </span>
                       </td>
                       <td className="admin-td-muted">{fmt(u.createdAt)}</td>
@@ -192,7 +193,7 @@ export default function Admin() {
                 {[1,2,3].map(i => <div key={i} className="skeleton" style={{ height: 40, marginBottom: "var(--space-3)" }} />)}
               </div>
             ) : projects.length === 0 ? (
-              <div className="empty-state"><div className="empty-icon">📭</div><p className="empty-title">No projects yet</p></div>
+              <div className="empty-state"><div className="empty-icon"><Icon name="folder" size={28} /></div><p className="empty-title">No projects yet</p></div>
             ) : (
               <table className="admin-table">
                 <thead>
@@ -214,7 +215,7 @@ export default function Admin() {
                       <td><div className="admin-user-name">{p.siteName || "Untitled"}</div></td>
                       <td className="admin-td-muted">{p.userName || "—"}</td>
                       <td>
-                        <span className="badge badge-primary">🔩 {p.totalRods ?? p.rods?.length ?? "—"}</span>
+                        <span className="badge badge-primary"><Icon name="bolt" size={14} /> {p.totalRods ?? p.rods?.length ?? "—"}</span>
                       </td>
                       <td className="admin-td-muted">
                         {p.unit === "in"
@@ -233,7 +234,7 @@ export default function Admin() {
                           style={{ background: "var(--danger-soft)", color: "var(--danger)", border: "1px solid #fca5a5" }}
                           onClick={() => deleteProject(p._id, p.siteName)}
                         >
-                          🗑 Delete
+                          <Icon name="trash" size={16} /> Delete
                         </button>
                       </td>
                     </tr>

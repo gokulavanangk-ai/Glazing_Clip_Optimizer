@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import axios from "axios";
 import { useAuth } from "./context/AuthContext";
 import { API } from "./config";
-import Grainient from "./comp/Grainient";
+import Icon from "./comp/Icon";
 import {
   SIXTEENTHS_OPTIONS,
   KERF_PRESETS,
@@ -168,11 +168,12 @@ function Optimizer() {
 
   return (
     <main className="gco-page">
-      <header className="page-hero optimizer-hero">
-        <div className="optimizer-hero-background" aria-hidden="true">
-          <Grainient colors={["#120f17", "#2a0f0a", "#9a3412", "#f97316", "#fed7aa"]} speed={0.35} grainAmount={0.09} />
+      <header className="page-hero optimizer-hero wave-hero">
+        <div className="wave-hero-art" aria-hidden="true">
+          <svg viewBox="0 0 560 200" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="wave-a" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#8b5cf6"/><stop offset="1" stopColor="#4f46e5"/></linearGradient><linearGradient id="wave-b" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#2dd4bf"/><stop offset="1" stopColor="#38bdf8"/></linearGradient></defs><path d="M120 210C195 140 208 44 322 38c81-4 131 63 238-29v201z" fill="url(#wave-a)" opacity=".18"/><path d="M40 210c139-15 153-119 250-98 85 19 123-11 270-71v169z" fill="url(#wave-b)" opacity=".32"/><path d="M87 202c131-38 174-126 268-104 85 19 118-14 205-48" fill="none" stroke="#6366f1" strokeWidth="2" opacity=".35"/></svg>
         </div>
         <div className="optimizer-hero-content">
+        <span className="hero-eyebrow"><span /> THE WORKSHOP TOOLKIT</span>
         <h1>
           Glazing Clip <span className="gradient-text">Optimizer</span>
         </h1>
@@ -182,7 +183,7 @@ function Optimizer() {
 
       {error && (
         <div className="alert alert-danger" role="alert">
-          <span>⚠</span> {error}
+          <span><Icon name="alert" /></span> {error}
         </div>
       )}
 
@@ -190,7 +191,7 @@ function Optimizer() {
         {/* ── LEFT — Input ── */}
         <section className="card" aria-label="Project Input" onChange={markChanged}>
           <div className="card-header-bar">
-            <div className="card-icon card-icon-primary">📋</div>
+            <div className="card-icon card-icon-primary"><Icon name="clipboard" /></div>
             <div>
               <h2>Project Details</h2>
               <p>Stock settings &amp; measurements (inches)</p>
@@ -438,7 +439,7 @@ function Optimizer() {
                     Calculating…
                   </>
                 ) : (
-                  "✦ Calculate & Save"
+                  "Calculate & Save"
                 )}
               </button>
             </div>
@@ -448,7 +449,7 @@ function Optimizer() {
         {/* ── RIGHT — Results ── */}
         <section className="card" aria-label="Results">
           <div className="card-header-bar">
-            <div className="card-icon card-icon-success">📊</div>
+            <div className="card-icon card-icon-success"><Icon name="chart" /></div>
             <div>
               <h2>{result?.previewOnly ? "Preview Results (Not Saved)" : "Results"}</h2>
               <p>Optimised cutting plan output</p>
@@ -531,7 +532,7 @@ function Optimizer() {
                       className="btn btn-outline w-full"
                       style={{ justifyContent: "center" }}
                     >
-                      📐 View 2D Cutting Blueprint
+                      <Icon name="ruler" size={16} /> View 2D Cutting Blueprint
                     </Link>
                   </div>
                 )}
@@ -596,7 +597,7 @@ function Optimizer() {
               </>
             ) : (
               <div className="empty-state">
-                <div className="empty-icon">📐</div>
+                <div className="empty-icon"><Icon name="ruler" /></div>
                 <p className="empty-title">No results yet</p>
                 <p className="empty-sub">
                   Enter measurements in inches and click Preview Plan or Calculate &amp; Save.
@@ -610,7 +611,7 @@ function Optimizer() {
       {/* ── Saved Projects ── */}
       <section className="card mt-8" aria-label="Recent Projects">
         <div className="card-header-bar">
-          <div className="card-icon card-icon-accent">🗂</div>
+          <div className="card-icon card-icon-accent"><Icon name="folder" /></div>
           <div>
             <h2>Saved Projects</h2>
             <p>
@@ -621,7 +622,7 @@ function Optimizer() {
 
         <div style={{ padding: "var(--space-3) var(--space-6)", borderBottom: "1px solid var(--border)" }}>
           <div className="search-wrap">
-            <span className="search-icon">🔍</span>
+            <span className="search-icon"><Icon name="search" /></span>
             <input
               type="text"
               className="gco-input search-input"
@@ -641,7 +642,7 @@ function Optimizer() {
         <div className="card-body">
           {projects.length === 0 ? (
             <div className="empty-state" style={{ padding: "var(--space-8) 0" }}>
-              <div className="empty-icon">{search ? "🔎" : "📁"}</div>
+              <div className="empty-icon"><Icon name={search ? "search" : "folder"} size={28} /></div>
               <p className="empty-title">{search ? "No matching projects" : "No saved projects"}</p>
               <p className="empty-sub">
                 {search
@@ -673,7 +674,7 @@ function Optimizer() {
                       <span className="badge badge-warning">Legacy invalid</span>
                     ) : (
                       <>
-                        <span className="badge badge-primary">🔩 {p.totalRods}</span>
+                        <span className="badge badge-primary"><Icon name="bolt" size={14} /> {p.totalRods}</span>
                         <span className="badge badge-danger">
                           {isInches
                             ? p.totalLossLabel || `${p.totalLossInches ?? p.totalWaste ?? "—"}"`
@@ -695,7 +696,7 @@ function Optimizer() {
                       </>
                     )}
                     <Link to={`/blueprint/${p._id}`} className="btn btn-ghost btn-sm" title="View Blueprint">
-                      📐
+                      <Icon name="ruler" size={17} />
                     </Link>
                   </div>
                 </div>

@@ -481,6 +481,10 @@ function Optimizer() {
                     lineHeight: 1.6,
                   }}
                 >
+                  <div><strong>Blade cutting loss:</strong> {result.totalKerfLabel} · <strong>Reusable balance:</strong> {result.totalReusableLabel} · <strong>Waste pieces:</strong> {result.totalScrapLabel}</div>
+                  {!(result.minReusableOffcutInches > 0) && <div>No reusable size set; remaining pieces are counted as waste.</div>}
+                  <details className="blueprint-calculation-details">
+                    <summary>View calculation details</summary>
                   <div>
                     <strong>Total loss (blade + trim + scrap):</strong> {result.totalLossLabel} — kerf{" "}
                     {result.totalKerfLabel} · trim {result.totalTrimLabel} · scrap offcut {result.totalScrapLabel}
@@ -497,6 +501,11 @@ function Optimizer() {
                     trim {result.totalTrimLabel} + offcut {result.totalOffcutLabel} = {result.totalRods} ×{" "}
                     {result.stockLengthLabel}
                   </div>
+                  {result.wasteDenominatorNote && <div>{result.wasteDenominatorNote}</div>}
+                  {result.trimConvention && <div>{result.trimConvention}</div>}
+                  <div>{result.kerfRule}</div>
+                  <div>{result.solver?.label}</div>
+                  </details>
                   <div style={{ marginTop: 6, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
                     <strong>Plan status:</strong>
                     <span className={`badge ${solverBadgeClass(result.solver)}`}>
@@ -506,17 +515,13 @@ function Optimizer() {
                         ? "Fewest bars confirmed"
                         : "Best plan found"}
                     </span>
-                    <span>{result.solver?.label}</span>
                     {Number.isFinite(result.solver?.barCountLowerBound) && (
                       <span>Best plan: {result.totalRods} bars. Proven minimum at least {result.solver.barCountLowerBound} bars.
                         {result.solver.barCountProven ? " Minimum bar count proven; other objectives may not be." : ` At most ${result.solver.optimalityGapBars ?? result.totalRods - result.solver.barCountLowerBound} fewer bars may be possible.`}
                       </span>
                     )}
                   </div>
-                  {result.wasteDenominatorNote && <div>{result.wasteDenominatorNote}</div>}
-                  {result.trimConvention && <div>{result.trimConvention}</div>}
                   <div>Narrow-tail cuts: {result.allowNarrowTailCut ? "allowed with confirmed saw positioning" : "not allowed (conservative)"}</div>
-                  <div>{result.kerfRule}</div>
                 </div>
 
                 {result._id && (

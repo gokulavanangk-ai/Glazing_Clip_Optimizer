@@ -471,7 +471,7 @@ async function main() {
     await waitFor("document.body.innerText.includes('Preview Results (Not Saved)')", 15000, "preview results shown");
     await checkLayouts("optimizer");
     const previewCheck = await evaluate(`(function() {
-      const t = document.body.innerText;
+      const t = document.body.textContent;
       return {
         hasConservation: t.includes('Stock conservation:'),
         hasEquation: t.includes('463 7/16\\" + kerf 13/16\\" + trim 2\\" + offcut 109 3/4\\" = 4 × 144\\"'),
@@ -517,7 +517,7 @@ async function main() {
         pieces: q('.blueprint-segment[data-kind="piece"]'),
         reusable: q('.blueprint-segment[data-kind="offcut"].reusable-seg'),
         scrap: q('.blueprint-segment[data-kind="offcut"].waste-seg'),
-        hasSummary: document.body.innerText.includes('Bar stock conservation:') && document.body.innerText.includes('Offcut split:'),
+        hasSummary: document.body.textContent.includes('Bar stock conservation:') && document.body.textContent.includes('Offcut split:'),
         hasLegend: document.body.innerText.includes('Saw kerf') && document.body.innerText.includes('Non-reusable offcut / scrap')
       };
     })()`);

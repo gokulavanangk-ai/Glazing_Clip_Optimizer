@@ -509,6 +509,11 @@ describe("Blueprint page: segment conservation, legend and print", () => {
     expect(container.textContent).toContain("Bar stock conservation:");
     expect(container.textContent).toContain('pieces 463 7/16" + applied kerf 13/16" + end trim 2" + offcut 109 3/4" = 4 × 144"');
     expect(container.textContent).toContain("Offcut split:");
+    expect(screen.getByText("Bars needed")).toBeInTheDocument();
+    expect(screen.getByText("Blade cutting loss")).toBeInTheDocument();
+    expect(screen.getByText("Reusable balance")).toBeInTheDocument();
+    expect(screen.getByText("Minimum bars confirmed: 4")).toBeInTheDocument();
+    expect(screen.getByText("View calculation details").closest("details")).not.toHaveAttribute("open");
     expect(screen.getByText("End trim")).toBeInTheDocument();
     expect(screen.getByText("Saw kerf")).toBeInTheDocument();
     expect(screen.getByText("Reusable offcut")).toBeInTheDocument();
@@ -525,6 +530,29 @@ describe("Blueprint page: segment conservation, legend and print", () => {
     const {container} = renderAt("/blueprint/p1");
     expect(await screen.findByText(/Narrow-tail cuts: allowed with confirmed saw positioning/i)).toBeInTheDocument();
     expect(container.textContent).toContain("@media print");
+  });
+
+  test("unproven status, unconfigured reusable size and grouped cuts are clear", async () => {
+    seedAuth();
+    const rod = SAVED_PROJECT.rods[1];
+    const project = {...SAVED_PROJECT, totalRods:2, minReusableOffcutInches:0, rods:[rod, {...rod, rodNumber:3}], solver:{isOptimal:false, barCountProven:false, barCountLowerBound:1, method:"heuristic_ffd", label:"Heuristic plan"}};
+    mockGetRoutes({[`${API}/projects/p1`]:project});
+    const {container} = renderAt("/blueprint/p1");
+    expect(await screen.findByText("Best plan found: 2 bars. The minimum may be between 1 and 2 bars.")).toBeInTheDocument();
+    expect(screen.getByText(/no reusable size set; remaining pieces are counted as waste/i)).toBeInTheDocument();
+    expect(screen.getByLabelText("Grouped cutting patterns")).toHaveTextContent('2 bars: 100" + 30"');
+    expect(container.querySelectorAll('.blueprint-row')).toHaveLength(2);
+    expect(container.querySelectorAll('.blueprint-cut-instructions')[0]).toHaveTextContent('Piece 1: 100"');
+    expect(screen.getByText("View calculation details").closest("details")).toHaveTextContent("heuristic_ffd");
+  });
+
+  test("bar-count proof does not claim the balance is optimal", async () => {
+    seedAuth();
+    const project = {...SAVED_PROJECT, solver:{isOptimal:false, barCountProven:true, provenScope:"bar_count_only", barCountLowerBound:4, label:"Minimum bar count proven"}};
+    mockGetRoutes({[`${API}/projects/p1`]:project});
+    renderAt("/blueprint/p1");
+    expect(await screen.findByText("Minimum bars confirmed: 4")).toBeInTheDocument();
+    expect(screen.getByText(/balance and other details may still be improved/i)).toBeInTheDocument();
   });
 
   test("legacy decimal-feet project shows warning banner and ft segments summing to 100%", async () => {

@@ -10,11 +10,16 @@ const PIECE_COLORS = [
   "#ec4899", "#0ea5e9", "#14b8a6", "#f97316", "#6366f1",
 ];
 
-function solverBadgeClass(solver) {
-  if (!solver) return "badge-neutral";
-  if (solver.isOptimal) return "badge-success";
-  if (solver.provenScope === "bar_count_only" || solver.barCountProven) return "badge-primary";
-  return "badge-warning";
+function planStatus(solver, bars) {
+  if (!solver) return "Plan status was not recorded for this project.";
+  if (solver.isOptimal || solver.barCountProven || solver.provenScope === "bar_count_only" || solver.provenScope === "full_lexicographic") {
+    return `Minimum bars confirmed: ${bars}`;
+  }
+  const lower = solver.barCountLowerBound;
+  if (Number.isFinite(lower) && lower > 0 && lower <= bars) {
+    return `Best plan found: ${bars} bars. The minimum may be between ${lower} and ${bars} bars.`;
+  }
+  return `Best plan found: ${bars} bars. The minimum has not been confirmed.`;
 }
 
 export default function Blueprint() {
@@ -97,6 +102,17 @@ export default function Blueprint() {
     colorMap[key] = PIECE_COLORS[i % PIECE_COLORS.length];
   });
 
+  const patterns = new Map();
+  for (const rod of project.rods) {
+    const cuts = isInches ? (rod.piecesLabel || rod.pieces.map(p => `${p}"`)) : rod.pieces.map(p => `${p} ft`);
+    const key = JSON.stringify([...cuts].sort());
+    const group = patterns.get(key) || { cuts, count: 0 };
+    group.count++;
+    patterns.set(key, group);
+  }
+  const barsNeeded = project.totalRods ?? project.rods.length;
+  const thresholdRecorded = project.minReusableOffcutInches !== undefined && project.minReusableOffcutInches !== null;
+  const thresholdConfigured = thresholdRecorded && Number(project.minReusableOffcutInches) > 0;
   const handlePrint = () => window.print();
 
   return (
@@ -151,42 +167,51 @@ export default function Blueprint() {
       )}
 
       {isInches && <p>Narrow-tail cuts: {project.allowNarrowTailCut === true ? "allowed with confirmed saw positioning" : project.allowNarrowTailCut === false ? "not allowed (conservative)" : "not recorded"}</p>}
-      {/* Conservation & Solver Summary (visible on screen and print) */}
-      <section className="card blueprint-summary" aria-label="Material conservation summary" style={{ marginBottom: "var(--space-5)", padding: "var(--space-4) var(--space-5)" }}>
+      <section className="card blueprint-summary" aria-label="Cutting plan summary">
+        <div className="blueprint-summary-heading">
+          <div><h2>Cutting plan at a glance</h2><p>Keep this summary with your cut list.</p></div>
+          {isInches && <span className="blueprint-summary-rate">{formatWastePct(project.wastePercentage)}% total loss</span>}
+        </div>
         {isInches ? (
           <>
-            <div style={{ fontSize: 13, fontWeight: 600, lineHeight: 1.7 }}>
-              <strong>Bar stock conservation:</strong> pieces {project.totalPiecesLabel} + applied kerf{" "}
-              {project.totalKerfLabel} + end trim {project.totalTrimLabel} + offcut {project.totalOffcutLabel} ={" "}
-              {project.totalRods ?? project.rods.length} × {stockLabel}
+            <div className="blueprint-summary-grid">
+              <div><span>Bars needed</span><strong>{barsNeeded}</strong></div>
+              <div><span>Full bar length</span><strong>{stockLabel}</strong></div>
+              <div><span>Blade cutting loss</span><strong>{project.totalKerfLabel || "Not recorded"}</strong><small>Material removed by the saw blade.</small></div>
+              <div><span>Reusable balance</span><strong>{project.totalReusableLabel || "Not recorded"}</strong><small>{thresholdConfigured ? `Remaining pieces at least ${project.minReusableOffcutLabel}.` : thresholdRecorded ? "No reusable size set; remaining pieces are counted as waste." : "Reusable size was not recorded."}</small></div>
+              <div><span>Waste pieces</span><strong>{project.totalScrapLabel || "Not recorded"}</strong><small>{thresholdConfigured ? "Remaining pieces below the reusable size." : thresholdRecorded ? "Set a reusable size when making a plan to identify pieces to keep." : "The reusable size was not recorded for this plan."}</small></div>
+              <div><span>Total loss</span><strong>{project.totalLossLabel || "Not recorded"}</strong><small>Blade loss + end trim + non-reusable waste.</small></div>
             </div>
-            <div style={{ fontSize: 13, fontWeight: 600, lineHeight: 1.7 }}>
-              <strong>Offcut split:</strong> {project.totalOffcutLabel} = reusable {project.totalReusableLabel} + scrap{" "}
-              {project.totalScrapLabel} · <strong>Total loss (kerf + trim + scrap):</strong> {project.totalLossLabel} (
-              {formatWastePct(project.wastePercentage)}%)
-            </div>
+            <p className="blueprint-plan-status">{planStatus(project.solver, barsNeeded)}</p>
+            {project.solver && !project.solver.isOptimal && (project.solver.barCountProven || project.solver.provenScope === "bar_count_only") && <p className="blueprint-status-note">The number of bars is confirmed; the balance and other details may still be improved.</p>}
+            <details className="blueprint-calculation-details">
+              <summary>View calculation details</summary>
+              <div>
+                <p><strong>Bar stock conservation:</strong> pieces {project.totalPiecesLabel} + applied kerf {project.totalKerfLabel} + end trim {project.totalTrimLabel} + offcut {project.totalOffcutLabel} = {barsNeeded} × {stockLabel}</p>
+                <p><strong>Offcut split:</strong> {project.totalOffcutLabel} = reusable {project.totalReusableLabel} + scrap {project.totalScrapLabel}</p>
+                {project.solver?.label && <p>{project.solver.label}</p>}
+                {project.solver?.method && <p>Method: {project.solver.method}</p>}
+                {Number.isFinite(project.solver?.barCountLowerBound) && <p>Lower bound: {project.solver.barCountLowerBound} bars. Gap: {project.solver.optimalityGapBars ?? barsNeeded - project.solver.barCountLowerBound} bars.</p>}
+              </div>
+            </details>
           </>
         ) : (
-          <div style={{ fontSize: 13, fontWeight: 600, lineHeight: 1.7 }}>
-            <strong>Legacy totals:</strong> {project.totalRods ?? project.rods.length} bars ({stockLabel}) · total waste {project.totalWaste} ft (
-            {formatWastePct(project.wastePercentage)}%)
-          </div>
-        )}
-        {project.solver?.label && (
-          <div style={{ marginTop: 8, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, fontSize: 12 }}>
-            <span className={`badge ${solverBadgeClass(project.solver)}`}>
-              {project.solver.isOptimal
-                ? "Proven optimal"
-                : project.solver.provenScope === "bar_count_only" || project.solver.barCountProven
-                ? "Min bars proven"
-                : "Heuristic"}
-            </span>
-            <span>{project.solver.label}</span>
-            {Number.isFinite(project.solver.barCountLowerBound) && <span>Best plan: {project.totalRods} bars. Proven minimum at least {project.solver.barCountLowerBound} bars. {project.solver.barCountProven ? "Minimum bar count proven; other objectives may not be." : `At most ${project.solver.optimalityGapBars ?? project.totalRods - project.solver.barCountLowerBound} fewer bars may be possible.`}</span>}
+          <div className="blueprint-summary-grid">
+            <div><span>Bars needed</span><strong>{barsNeeded}</strong></div>
+            <div><span>Full bar length</span><strong>{stockLabel}</strong></div>
+            <div><span>Remaining pieces</span><strong>{project.totalWaste} ft</strong><small>Shown in the original saved units; blade loss and reusable size were not recorded.</small></div>
           </div>
         )}
       </section>
 
+      {[...patterns.values()].some(pattern => pattern.count > 1) && (
+        <section className="card blueprint-patterns" aria-label="Grouped cutting patterns">
+          <h2>Cutting patterns</h2>
+          <p>Use the individual bar list below for cut counts and remaining pieces.</p>
+          {[...patterns.entries()].map(([key, pattern]) => <div className="blueprint-pattern" key={key}><strong>{pattern.count} {pattern.count === 1 ? "bar" : "bars"}:</strong> {pattern.cuts.join(" + ")}</div>)}
+        </section>
+      )}
+      <h2 className="blueprint-bars-heading">Individual bars</h2>
       {/* Blueprint Bars */}
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
         {project.rods.map((rod) => {
@@ -259,6 +284,10 @@ export default function Blueprint() {
                       </div>
                     );
                   })}
+                </div>
+                <div className="blueprint-cut-instructions">
+                  <strong>Piece lengths:</strong> {(isInches ? (rod.piecesLabel || rod.pieces.map(p => `${p}"`)) : rod.pieces.map(p => `${p} ft`)).map((piece, i) => <span key={i}>Piece {i + 1}: {piece}</span>)}
+                  {isInches && <span><strong>{rod.cutCount ?? rod.kerfCuts ?? "Cut count not recorded"}{(rod.cutCount ?? rod.kerfCuts) != null ? " cuts" : ""}</strong> · Blade loss: {rod.appliedKerfLabel || "not recorded"} · Remaining: {rod.offcutLabel || "not recorded"} ({rod.reusable ? "reusable" : thresholdConfigured ? "waste" : thresholdRecorded ? "no reusable size set" : "reusable size not recorded"})</span>}
                 </div>
                 <div className="blueprint-conservation" style={{ marginTop: 6, fontSize: 11, color: "var(--text-muted)", lineHeight: 1.5 }}>
                   {isInches ? (
@@ -344,7 +373,8 @@ export default function Blueprint() {
           .print-only { display:block !important; }
           .gco-page { padding: 12px; max-width: none !important; }
           .blueprint-row { break-inside: avoid; box-shadow: none !important; margin-bottom: 8px; border-color: #94a3b8; }
-          .blueprint-legend { break-inside: avoid; }
+          .blueprint-legend, .blueprint-patterns { break-inside: avoid; }
+          .blueprint-calculation-details { display: none; }
           .blueprint-card, .blueprint-summary { box-shadow: none !important; border-color: #94a3b8; }
           * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         }

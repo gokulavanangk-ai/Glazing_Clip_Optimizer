@@ -182,6 +182,7 @@ export default function Blueprint() {
                 : "Heuristic"}
             </span>
             <span>{project.solver.label}</span>
+            {Number.isFinite(project.solver.barCountLowerBound) && <span>Best plan: {project.totalRods} bars. Proven minimum at least {project.solver.barCountLowerBound} bars. {project.solver.barCountProven ? "Minimum bar count proven; other objectives may not be." : `At most ${project.solver.optimalityGapBars ?? project.totalRods - project.solver.barCountLowerBound} fewer bars may be possible.`}</span>}
           </div>
         )}
       </section>

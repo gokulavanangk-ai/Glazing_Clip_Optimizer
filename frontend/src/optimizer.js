@@ -474,6 +474,11 @@ function Optimizer() {
                         : "Heuristic"}
                     </span>
                     <span>{result.solver?.label}</span>
+                    {Number.isFinite(result.solver?.barCountLowerBound) && (
+                      <span>Best plan: {result.totalRods} bars. Proven minimum at least {result.solver.barCountLowerBound} bars.
+                        {result.solver.barCountProven ? " Minimum bar count proven; other objectives may not be." : ` At most ${result.solver.optimalityGapBars ?? result.totalRods - result.solver.barCountLowerBound} fewer bars may be possible.`}
+                      </span>
+                    )}
                   </div>
                   {result.wasteDenominatorNote && <div>{result.wasteDenominatorNote}</div>}
                   {result.trimConvention && <div>{result.trimConvention}</div>}

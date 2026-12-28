@@ -56,6 +56,7 @@ const {
   rationalToNumber,
 } = require("./units");
 
+const { solvePatterns } = require("./patternSolver");
 const MAX_DP_CAPACITY = 200000;
 const EXACT_SOLVER_PIECE_LIMIT = 12;
 const DEFAULT_NODE_LIMIT = 300000;
@@ -365,6 +366,7 @@ function solveExactDetailed(piecesDesc, usable, kerf, minReusable = 0, seedBars 
     bars: bestBars,
     score: bestScore,
     completed: !aborted,
+    termination: aborted ? (nodesVisited > nodeLimit ? "node_limit" : "time_limit") : "complete",
   };
 }
 
@@ -480,7 +482,7 @@ function optimizeCuttingPlan(
   }
 
   pieces.sort((a, b) => b - a);
-  if (BigInt(stockScaled) * BigInt(pieces.length) > MAX_SAFE_BIG) {
+  if ((BigInt(stockScaled) + BigInt(kerfScaled)) * BigInt(pieces.length) > MAX_SAFE_BIG) {
     throw new Error("Job is too large to total safely at this measurement precision.");
   }
   const expectedCounts = new Map();
@@ -514,12 +516,20 @@ function optimizeCuttingPlan(
   addCandidate(solveFFD(pieces, usableScaled, kerfScaled, allowNarrowTailCut), "heuristic_ffd", false);
   addCandidate(solveBFD(pieces, usableScaled, kerfScaled, allowNarrowTailCut), "heuristic_bfd", false);
 
-  const dpBars = solveSubsetDP(pieces, usableScaled, kerfScaled, allowNarrowTailCut);
+  // Cap DP work independently of the physical length scale and job size.
+  const dpBars = (usableScaled + kerfScaled) * pieces.length * Math.min(pieces.length, 50) <= 30000000
+    ? solveSubsetDP(pieces, usableScaled, kerfScaled, allowNarrowTailCut) : null;
   if (dpBars) {
     addCandidate(dpBars, "heuristic_subset_dp", false);
   }
 
   const exactPieceLimit = solverOptions.exactPieceLimit ?? EXACT_SOLVER_PIECE_LIMIT;
+  let patternResult = null;
+  if (pieces.length > exactPieceLimit) {
+    patternResult = solvePatterns(pieces, usableScaled, kerfScaled, allowNarrowTailCut, { ...solverOptions, bestKnownBars: bestSeedScore?.barCount });
+    if (patternResult.bars) addCandidate(patternResult.bars, "aggregated_pattern_search", false);
+  }
+  let exactResult = null;
   if (pieces.length <= exactPieceLimit) {
     const exact = solveExactDetailed(
       pieces,
@@ -529,6 +539,7 @@ function optimizeCuttingPlan(
       bestSeedBars,
       { ...solverOptions, allowNarrowTailCut }
     );
+    exactResult = exact;
     if (exact.completed && exact.score && containsEveryPiece(exact.bars)) {
       candidates.push({
         bars: exact.bars,
@@ -631,8 +642,9 @@ function optimizeCuttingPlan(
   // Provable volume lower bound on bar count using BigInt (never rounds down).
   const effCapBig = BigInt(usableScaled) + BigInt(kerfScaled);
   const sumEffBig = pieces.reduce((acc, p) => acc + BigInt(p) + BigInt(kerfScaled), 0n);
-  const barCountLowerBound = effCapBig > 0n ? Number(ceilDivBig(sumEffBig, effCapBig)) : barCount;
   const isOptimal = winner.isOptimal === true;
+  const volumeLowerBound = effCapBig > 0n ? Number(ceilDivBig(sumEffBig, effCapBig)) : barCount;
+  const barCountLowerBound = isOptimal ? barCount : Math.max(volumeLowerBound, patternResult?.lowerBound || 0);
   const barCountProven = isOptimal || winner.score.barCount === barCountLowerBound;
 
   let provenScope;
@@ -645,7 +657,7 @@ function optimizeCuttingPlan(
     solverLabel = "Minimum stock bar count proven; offcut/reusable distribution is heuristic (not globally proven optimal)";
   } else {
     provenScope = "heuristic";
-    solverLabel = "Heuristic plan — global optimality not proven (best of FFD, BFD, and subset-sum DP)";
+    solverLabel = "Heuristic plan — global optimality not proven (best available bounded search and heuristics)";
   }
 
   return {
@@ -691,6 +703,10 @@ function optimizeCuttingPlan(
       provenScope,
       barCountProven,
       barCountLowerBound,
+      bestBarCount: barCount,
+      optimalityGapBars: barCount - barCountLowerBound,
+      optimalityGapPercent: Number((((barCount - barCountLowerBound) / barCount) * 100).toFixed(2)),
+      terminationReason: exactResult ? exactResult.termination : (patternResult?.termination || "heuristic_only"),
       label: solverLabel,
       objective: [
         "min barCount",

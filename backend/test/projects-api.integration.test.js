@@ -128,6 +128,17 @@ describe("/optimize validation, conservation, preview and legacy compatibility",
     assert.strictEqual(saved.unit, "in");
   });
 
+  test("repeated-length optimum and proof metadata survive project storage", async () => {
+    const res = await postOpt({siteName:"Repeated patterns", stockLengthInches:"144", kerfInches:"1/8", inputData:["84","36 5/8","24 1/2","12 1/2"].map(lengthInches=>({lengthInches,quantity:112}))});
+    assert.equal(res.status,200,JSON.stringify(res.body));
+    assert.equal(res.body.totalRods,133);
+    assert.equal(res.body.solver.barCountProven,true);
+    assert.equal(res.body.solver.barCountLowerBound,133);
+    assert.equal(res.body.solver.isOptimal,false);
+    const saved = await request(h.app).get(`/projects/${res.body._id}`).set("Authorization", `Bearer ${token}`);
+    assert.deepEqual(saved.body.solver,res.body.solver);
+  });
+
   test("policy changes packing and is saved with the project", async () => {
     const job = {siteName:"Policy", stockLengthInches:"10", kerfInches:"1", inputData:[{wholeInches:2, fractionSixteenths:8, quantity:3}]};
     const conservative = await postOpt(job);

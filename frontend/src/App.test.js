@@ -417,6 +417,15 @@ describe("Optimizer page: exact inputs, provenance and conservation", () => {
     expect(screen.getByText(/tie-break objective heuristic/i)).toBeInTheDocument();
   });
 
+  test("shows the bar-count bound and remaining gap", async () => {
+    seedAuth();
+    axios.post.mockResolvedValueOnce({data:{...MODEL_A_PLAN, totalRods:135, previewOnly:true, solver:{isOptimal:false, barCountProven:false, barCountLowerBound:133, optimalityGapBars:2, label:"Heuristic plan"}}});
+    renderAt("/");
+    await screen.findByRole("heading", {name:/glazing clip optimizer/i});
+    fireEvent.click(screen.getByRole("button", {name:/preview plan/i}));
+    expect(await screen.findByText(/at most 2 fewer bars may be possible/i)).toBeInTheDocument();
+  });
+
   test("shows server 400 validation error message in alert without crashing", async () => {
     seedAuth();
     axios.post.mockRejectedValueOnce({ response: { status: 400, data: { error: "Row 1: quantity must be a positive integer" } } });

@@ -252,6 +252,14 @@ describe("Exhaustive independent oracle verification (set partitions + sequentia
         assert.deepStrictEqual(tupleFromBars(simulated), best, `policy=${allowNarrowTailCut}, pieces=${pieces}`);
         assert.equal(plan.solver.isOptimal, true);
         checkConservationExact(plan);
+        // Exercise aggregated pattern search independently of the small exact solver.
+        const patternPlan = optimizeCuttingPlan(input, { exactPieceLimit:0, patternTimeLimitMs:1000 });
+        assert.ok(patternPlan.solver.barCountLowerBound <= best[0]);
+        assert.ok(patternPlan.totalRods >= best[0]);
+        if (patternPlan.solver.barCountProven) assert.equal(patternPlan.totalRods, best[0]);
+        assert.deepStrictEqual(patternPlan.rods.flatMap(bar => bar.piecesInches.map(p => Math.round(p*16))).sort((a,b)=>b-a), pieces);
+        assert.ok(patternPlan.rods.every(bar => simulateBar(bar.piecesInches.map(p=>Math.round(p*16)), stock, trim, kerf, minReusable, allowNarrowTailCut)));
+        checkConservationExact(patternPlan);
       }
     }
   });
@@ -363,6 +371,15 @@ describe("Solver provenance honesty, budgets, determinism and large instances", 
     assert.ok(plan.solver.barCountLowerBound <= plan.totalRods);
     const gotPieces = plan.rods.flatMap((r) => r.piecesInches).sort((a, b) => b - a);
     assert.deepStrictEqual(gotPieces, [...rows.map((r) => r.length.n)].sort((a, b) => b - a));
+    checkConservationExact(plan);
+  });
+
+  test("wall-clock timeout retains a feasible incumbent and reports its reason", () => {
+    const values = [40,39,38,37,36,35,34,33,32,31,30,29];
+    const plan = optimizeCuttingPlan({stockLength:makeRational(120,1),kerf:parseInchesToRational("1/8"),rows:values.map(v=>({length:makeRational(v,1),quantity:1}))}, {timeLimitMs:0,nodeLimit:1000000});
+    assert.equal(plan.solver.terminationReason,"time_limit");
+    assert.equal(plan.solver.isOptimal,false);
+    assert.deepStrictEqual(plan.rods.flatMap(bar=>bar.piecesInches).sort((a,b)=>b-a),values);
     checkConservationExact(plan);
   });
 
